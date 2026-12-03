@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>成果中心 · Glacier AI Studio</title>
+<link rel="stylesheet" href="/app.css?v=45">
+<script src="/common.js?v=45"></script>
+<style>
+  body { overflow: auto; }
+  .page { max-width: 1400px; margin: 0 auto; padding: 18px 22px 40px; }
+  .hd { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .hd h1 { font-size: 16px; font-weight: 650; margin: 0; }
+  .hd .sub { font-size: 11.5px; color: var(--text-2); }
+  .hd .ops { margin-left: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  thead th { text-align: left; font-weight: 500; color: var(--text-2); font-size: 11px;
+             padding: 9px 10px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+  tbody td { padding: 10px; border-bottom: 1px solid rgba(148,163,184,0.08); vertical-align: middle; }
+  tbody tr:hover { background: rgba(56,189,248,0.04); }
+  .mono { font-family: var(--mono); }
+  .tag { font-size: 10px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line);
+         color: var(--text-2); }
+  .v-ice { color: var(--ice); }
+  .v-deb { color: var(--debris); }
+  .empty { text-align: center; padding: 60px 0; color: var(--text-3); font-size: 13px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◈</span>
+    <div><div class="t">Glacier AI Studio</div><div class="s">冰川表碛智能解译平台</div></div>
+  </div>
+  <nav class="mainnav">
+    <a href="/dashboard.html">总览</a>
+    <a href="/workbench.html">智能解译</a>
+    <a href="/analysis.html">专题分析</a>
+    <a href="/check.html">精度核验</a>
+    <a href="/tasks.html">任务中心</a>
+    <a href="/results.html" class="active">成果中心</a>
+    <a href="/change.html">变化监测</a>
+  </nav>
+  <div class="status-chip"><span class="dot" id="sysDot"></span><span id="sysText">就绪</span></div>
+</header>
+
+<div class="page">
+  <div class="hd">
+    <h1>成果中心</h1>
+    <span class="sub" id="countText"></span>
+    <div class="ops"><button class="btn-xs" id="refresh">刷新</button></div>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:52px">ID</th>
+          <th>来源任务</th>
+          <th style="width:100px">冰川总面积</th>
+          <th style="width:92px">裸冰</th>
+          <th style="width:92px">表碛</th>
+          <th style="width:86px">表碛率</th>
+          <th style="width:132px">创建时间</th>
+          <th style="width:250px">操作</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div id="empty" class="empty" style="display:none">暂无成果，请先在「智能解译」中运行一次</div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function api(path) {
+  const r = await fetch(path);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
+  return r.json();
+}
+
+function fmtTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function num(v, digits = 2) {
+  return (v == null || isNaN(v)) ? '—' : Number(v).toFixed(digits);
+}
+
+function row(r, s) {
+  // 变化成果：无单期面积，但有 T1/T2 与转换量 → 显示 前期→后期 对比
+  const isChange = (r.task_type === 'change') ||
+    (s && s.glacier_area_km2 == null && s.glacier_net_km2 != null);
+  const arrow = (a, b) => `${num(a)}→${num(b)}`;
+  let cGlac, cIce, cDeb, cRatio;
+  if (isChange && s) {
+    const t1 = s.glacier_t1_km2, t2 = s.glacier_t2_km2;
+    cGlac = arrow(t1, t2);
+    cIce = arrow(s.ice_t1_km2, s.ice_t2_km2);
+    cDeb = arrow(s.debris_t1_km2, s.debris_t2_km2);
+    const r1 = (t1 ? s.debris_t1_km2 / t1 * 100 : null);
+    const r2 = (t2 ? s.debris_t2_km2 / t2 * 100 : null);
+    cRatio = (r1 != null && r2 != null)
+      ? `${r1.toFixed(1)}%→${r2.toFixed(1)}%` : '—';
+  } else {
+    const ok = s && s.glacier_area_km2 != null;
+    cGlac = ok ? num(s.glacier_area_km2) : '—';
+    cIce = ok ? num(s.bare_ice_area_km2) : '—';
+    cDeb = ok ? num(s.debris_area_km2) : '—';
+    cRatio = (ok && s.debris_ratio != null) ? (s.debris_ratio * 100).toFixed(2) + '%' : '—';
+  }
+  const tip = isChange ? 'title="前期→后期（km²）"' : '';
+  return `<tr>
+    <td class="mono">#${r.id}</td>
+    <td>${esc(r.task_name) || ('任务#' + r.task_id)} <span class="tag">${esc(r.task_type || 'local')}</span></td>
+    <td class="mono" style="font-weight:600${isChange ? ';font-size:11px;white-space:nowrap' : ''}" ${tip}>${cGlac} <span style="font-size:10px;color:var(--text-2)">km²</span></td>
+    <td class="mono v-ice" ${tip}>${cIce}</td>
+    <td class="mono v-deb" ${tip}>${cDeb}</td>
+    <td class="mono">${cRatio}</td>
+    <td class="mono" style="font-size:11px;color:var(--text-2)">${fmtTime(r.created_at)}</td>
+    <td>
+      <a class="btn-xs" href="/analysis.html?rid=${r.id}">分析</a>
+      <a class="btn-xs" href="/api/results/${r.id}/download?type=tif">GeoTIFF</a>
+      <a class="btn-xs" href="/api/results/${r.id}/download?type=csv">CSV</a>
+      <a class="btn-xs" href="/api/results/${r.id}/download?type=geojson">GeoJSON</a>
+      <a class="btn-xs" href="/api/results/${r.id}/report.pdf">报告</a>
+    </td>
+  </tr>`;
+}
+
+async function load() {
+  $('rows').innerHTML = '';                    // 先清表，避免刷新后残留旧行
+  $('empty').textContent = '暂无成果';          // 复位空态文案（上次可能是"加载失败"）
+  try {
+    const list = await api('/api/results');
+    if (!list.length) {
+      $('empty').style.display = 'block';
+      $('countText').textContent = '';
+      return;
+    }
+    // 并发取统计（数量少，直接逐条查）
+    const stats = await Promise.all(list.map((r) =>
+      api(`/api/results/${r.id}/stats`).catch(() => null)));
+    $('rows').innerHTML = list.map((r, i) => row(r, stats[i])).join('');
+    $('countText').textContent = `共 ${list.length} 条成果`;
+    $('empty').style.display = 'none';
+  } catch (e) {
+    $('empty').style.display = 'block';
+    $('empty').textContent = '加载失败：' + e.message;
+  }
+}
+
+$('refresh').onclick = load;
+load();
+</script>
+</body>
+</html>

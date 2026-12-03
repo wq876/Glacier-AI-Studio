@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>建设中 · Glacier AI Studio</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  body{overflow:auto;display:grid;place-items:center;min-height:100vh}
+  .wrap{text-align:center;padding:40px;max-width:520px}
+  .ic{font-size:42px;margin-bottom:16px;opacity:.55}
+  h1{font-size:20px;font-weight:650;margin-bottom:10px}
+  p{color:var(--text-2);line-height:1.8;font-size:13px;margin-bottom:22px}
+  .tag{display:inline-block;font-size:11px;color:var(--t196);border:1px solid var(--line-strong);
+       border-radius:20px;padding:3px 12px;margin-bottom:18px;letter-spacing:.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="ic">◷</div>
+  <div class="tag">模块建设中</div>
+  <h1 id="title">该模块即将上线</h1>
+  <p id="desc">当前版本已打通「数据上传 → 区域选择 → 模型推理 → 分类统计 → 地图展示」完整链路。<br>该页面将在下一阶段基于真实解译成果构建。</p>
+  <a class="btn primary" href="/workbench.html">返回智能解译工作台</a>
+  <a class="btn ghost" href="/" style="margin-left:8px">回到总览</a>
+</div>
+<script>
+  const p = new URLSearchParams(location.search);
+  const map = {
+    analysis: ['专题分析', '将基于真实栅格成果生成：分类结构、高程/坡度分区、多期变化趋势。'],
+    tasks: ['任务中心', '将展示全部历史解译任务、状态、耗时与成果入口。'],
+    results: ['成果中心', '将管理已完成的分类成果，支持 GeoTIFF / GeoJSON / CSV 下载。'],
+  };
+  const k = p.get('m');
+  if (map[k]) { document.getElementById('title').textContent = map[k][0]; document.getElementById('desc').textContent = map[k][1]; }
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# Glacier AI Studio 运行依赖
+# Python 3.10
+# 安装：pip install -r requirements.txt
+# torch 需按显卡/CUDA 版本单独安装（此处为 cu118 版本参考）
+
+fastapi==0.136.3
+uvicorn==0.34.3
+rasterio==1.4.3
+numpy==1.26.4
+scipy==1.15.2
+shapely==2.1.1
+pyproj==3.7.1
+geopandas==1.1.1
+earthengine-api==1.5.21
+pillow==12.2.0
+matplotlib==3.10.8
+pypdf==6.20.1
+websocket-client==1.8.0
+pandas==2.3.3
+PyYAML==6.0.3
+
+# torch==2.5.1+cu118  （按需安装，见 https://pytorch.org/get-started/locally/）

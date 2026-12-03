@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>精度核验 · Glacier AI Studio</title>
+<link rel="stylesheet" href="/app.css?v=45">
+<script src="/common.js?v=45"></script>
+<style>
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 18px 60px; }
+  .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .bar select, .bar input { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 10px; font-size: 12.5px; }
+  .grid { display: grid; grid-template-columns: minmax(0,1fr) 300px; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .shot { width: 100%; border-radius: 10px; display: block; background: #141a24; aspect-ratio: 2.02/1; object-fit: contain;
+  color: #5f6d80; font-size: 12px; }
+  .labels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+  .lab { padding: 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2, #161d29);
+    color: var(--text); font-size: var(--btn-md); cursor: pointer; text-align: center; }
+  .lab:hover { border-color: var(--acc); }
+  .lab kbd { display: block; font-size: 10px; color: var(--text-3); margin-top: 3px; }
+  .lab.ice { border-color: #2f7fb8; } .lab.deb { border-color: #b8762f; }
+  .stat-row { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0;
+    border-bottom: 1px dashed var(--line); color: var(--text-2); }
+  .stat-row b { color: var(--text); }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .kpi .k { font-size: 11px; color: var(--text-3); }
+  .kpi .v { font-size: 19px; font-weight: 600; margin-top: 2px; }
+  table.big { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.big th, table.big td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: center; }
+  table.big th { color: var(--text-3); font-weight: 500; }
+  .muted { color: var(--text-3); font-size: 12px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◈</span>
+    <div><div class="t">Glacier AI Studio</div><div class="s">冰川表碛智能解译平台</div></div>
+  </div>
+  <nav class="mainnav">
+    <a href="/dashboard.html">总览</a>
+    <a href="/workbench.html">智能解译</a>
+    <a href="/analysis.html">专题分析</a>
+    <a href="/check.html" class="active">精度核验</a>
+    <a href="/tasks.html">任务中心</a>
+    <a href="/results.html">成果中心</a>
+    <a href="/change.html">变化监测</a>
+  </nav>
+</header>
+
+<div class="wrap">
+  <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:12px">
+    <h1 style="font-size:16px;font-weight:650;margin:0">精度核验</h1>
+    <span class="sub" style="font-size:11.5px;color:var(--text-2)">分层随机抽样 · 目视判读 · 真实样本积累</span>
+  </div>
+  <div class="bar">
+    <b style="font-size:14px">本次判读</b>
+    <span class="muted">分层随机抽样 · 目视判读 · 计算总体精度与 Kappa</span>
+    <div style="flex:1"></div>
+    <select id="resSel"></select>
+    <input id="nPer" type="number" value="20" min="5" max="60" step="5" title="每类抽样数" style="width:82px">
+    <button class="btn primary" id="btnStart">开始核验</button>
+    <button class="btn" id="btnSubmit" disabled>保存结果</button>
+  </div>
+  <div class="hint" style="margin:0 0 10px;line-height:1.6">
+    抽样按预测类别分层：裸冰/表碛各取 N，背景取 1/3（用于查误检）。
+    <b>样本口径 OA</b> 由样本直接统计；<b>面积加权 OA</b> 按各类别图幅面积加权，更接近整图精度。
+    样本量小时仅用于验证流程，不作精度结论。
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <img id="shot" class="shot" alt="样本对照图">
+      <div class="muted" style="margin-top:8px">
+        左：影像真彩色（B4/B3/B2 拉伸）　右：模型预测　白十字 = 被判定像元
+        <br><span style="font-size:11px;color:var(--text-3)">右侧若整幅单一颜色，表示该样本 256×256 范围全部判为同一类，属正常（并非图像损坏）。</span>
+      </div>
+      <div class="labels">
+        <button class="lab ice" data-t="1">实际是裸冰 <kbd>1</kbd></button>
+        <button class="lab deb" data-t="2">实际是表碛 <kbd>2</kbd></button>
+        <button class="lab" data-t="0">是背景/非冰川 <kbd>3</kbd></button>
+        <button class="lab" data-t="-1">看不清，跳过 <kbd>4</kbd></button>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="stat-row"><span>进度</span><b id="prog">—</b></div>
+        <div class="stat-row"><span>当前样本</span><b id="curPred">—</b></div>
+        <div class="stat-row"><span>已判读</span><b id="nDone">0</b></div>
+        <div class="stat-row"><span>实时总体精度</span><b id="liveOa">—</b></div>
+        <div class="muted" style="margin-top:8px">抽样种子固定，结论可复现；只统计已判读样本。</div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div style="font-size:12.5px;font-weight:500;margin-bottom:6px">验证样本库（跨成果积累）</div>
+        <div id="libBox" class="muted">加载中…</div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div style="font-size:12.5px;font-weight:500;margin-bottom:6px">已保存的核验结果</div>
+        <div id="saved" class="muted">尚未核验</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="result" style="display:none;margin-top:16px">
+    <div class="kpis">
+      <div class="kpi"><div class="k">总体精度 OA（样本口径）</div><div class="v" id="rOa">—</div></div>
+      <div class="kpi"><div class="k">面积加权 OA</div><div class="v" id="rOaW">—</div></div>
+      <div class="kpi"><div class="k">Kappa</div><div class="v" id="rKappa">—</div></div>
+      <div class="kpi"><div class="k">有效样本</div><div class="v" id="rN">—</div></div>
+      <div class="kpi"><div class="k">抽样种子</div><div class="v" id="rSeed">—</div></div>
+    </div>
+
+    <div class="grid">
+    <div class="grid">
+      <div class="card">
+        <div style="font-size:12.5px;font-weight:500;margin-bottom:8px">混淆矩阵（行=真值，列=预测）</div>
+        <table class="big" id="matTable"></table>
+      </div>
+      <div class="card">
+        <div style="font-size:12.5px;font-weight:500;margin-bottom:8px">分类精度</div>
+        <table class="big" id="perTable"></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const api = async (p, o) => {
+  const r = await fetch(p, o);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
+  return r.json();
+};
+const CN = { 0: '背景', 1: '裸冰', 2: '表碛', 255: '无效' };
+let state = { rid: null, pts: [], labels: [], i: 0, seed: 42, nPer: 20 };
+let SAMPLE_LAT = [], SAMPLE_LON = [];
+
+async function boot() {
+  try {
+    const all = await api('/api/results');
+    const list = (all || []).filter(r => r.task_type !== 'change' && r.change_tif == null);
+    if (!list.length) { $('resSel').innerHTML = '<option>暂无单期成果</option>'; return; }
+    $('resSel').innerHTML = list.map(r =>
+      `<option value="${r.id}">#${r.id} · ${esc(r.task_name) || ('任务' + r.task_id)}</option>`).join('');
+    await loadSaved(list[0].id);
+    await start();      // 自动抽样并显示第一张（否则打开页面大图区是空的）
+    await renderLibrary();
+  } catch (e) { console.error(e); }
+}
+
+async function loadSaved(rid) {
+  try {
+    const a = await api(`/api/results/${rid}/accuracy`);
+    if (a && a.exists === false) {
+      $('saved').textContent = '尚未核验';
+      $('result').style.display = 'none';
+      return;
+    }
+    renderSaved(a);
+  } catch (e) {
+    $('saved').textContent = '尚未核验';
+    $('result').style.display = 'none';
+  }
+}
+
+function renderSaved(a) {
+  $('saved').innerHTML = `OA <b>${(a.oa * 100).toFixed(1)}%</b> · Kappa <b>${a.kappa ?? '—'}</b> ·
+    n=${a.n} · seed=${a.seed ?? '—'}<br><span style="font-size:11px">判读于 ${(a.evaluated_at || '').slice(0, 16).replace('T', ' ')}</span>`;
+  render(a);
+}
+
+function render(a) {
+  $('result').style.display = 'block';
+  $('rOa').textContent = a.oa == null ? '—' : (a.oa * 100).toFixed(1) + '%';
+  $('rOaW').textContent = a.oa_weighted == null ? '—' : (a.oa_weighted * 100).toFixed(1) + '%';
+  $('rKappa').textContent = a.kappa == null ? '—' : a.kappa;
+  $('rN').textContent = a.n;
+  $('rSeed').textContent = a.seed ?? '—';
+  const m = a.matrix || [];
+  const heads = ['真值\\预测', '背景', '裸冰', '表碛'];
+  let h = '<tr>' + heads.map(x => `<th>${x}</th>`).join('') + '</tr>';
+  ['背景', '裸冰', '表碛'].forEach((name, i) => {
+    h += `<tr><th style="text-align:left">${name}</th>` +
+      [0, 1, 2].map(j => `<td style="${i === j ? 'color:var(--ok,#34d399);font-weight:600' : ''}">${m[i] ? m[i][j] : 0}</td>`).join('') + '</tr>';
+  });
+  $('matTable').innerHTML = h;
+  let p = '<tr><th>类别</th><th>真值样本</th><th>生产者精度</th><th>用户精度</th></tr>';
+  Object.entries(a.per_class || {}).forEach(([k, v]) => {
+    p += `<tr><td>${k}</td><td>${v.n_truth}</td><td>${v.pa == null ? '—' : (v.pa * 100).toFixed(1) + '%'}</td>
+      <td>${v.ua == null ? '—' : (v.ua * 100).toFixed(1) + '%'}</td></tr>`;
+  });
+  $('perTable').innerHTML = p;
+}
+
+function liveOa() {
+  const done = state.labels.filter(x => x.truth >= 0);
+  if (!done.length) { $('liveOa').textContent = '—'; return; }
+  const ok = done.filter(x => x.pred === x.truth).length;
+  $('liveOa').textContent = (ok / done.length * 100).toFixed(1) + '%';
+}
+
+function show() {
+  const pt = state.pts[state.i];
+  if (!pt) {
+    $('prog').textContent = '已完成';
+    $('curPred').textContent = '—';
+    $('btnSubmit').disabled = state.labels.filter(x => x.truth >= 0).length === 0;
+    return;
+  }
+  $('prog').textContent = `${state.i + 1} / ${state.pts.length}`;
+  $('curPred').textContent = `模型判为「${CN[pt.pred]}」`;
+  $('nDone').textContent = state.labels.filter(x => x.truth >= 0).length;
+  $('shot').src = `/api/results/${state.rid}/accuracy/sample/${state.i}.png?n=${state.nPer}&seed=${state.seed}`;
+  liveOa();
+}
+
+async function renderLibrary() {
+  try {
+    const inv = await api('/api/validate/inventory');
+    const acc = await api('/api/validate/accuracy');
+    const bt = inv.by_truth || {};
+    const cls = `${bt['裸冰'] || 0} 裸冰 / ${bt['表碛'] || 0} 表碛 / ${bt['背景'] || 0} 背景`;
+    const oa = acc.oa == null ? '—' : (acc.oa * 100).toFixed(1) + '%';
+    $('libBox').innerHTML =
+      `<div class="stat-row"><span>累计样本</span><b>${inv.total}</b></div>` +
+      `<div class="stat-row"><span>类别构成</span><b style="font-weight:400;font-size:11px">${cls}</b></div>` +
+      `<div class="stat-row"><span>库内 OA</span><b>${oa}</b></div>` +
+      `<div class="stat-row"><span>可出正式精度报告</span><b>${inv.ready ? '是（n≥50）' : '否（需 n≥50）'}</b></div>` +
+      `<div style="font-size:10.5px;color:var(--text-3);margin-top:6px;line-height:1.6">` +
+      `标注按经纬度去重持久保存；跨成果/跨日期重复判读可识别系统性误差。</div>`;
+  } catch (e) {
+    $('libBox').textContent = '样本库加载失败';
+  }
+}
+
+async function start() {
+  const rid = Number($('resSel').value);
+  if (!rid) return;
+  state = { rid, pts: [], labels: [], i: 0, seed: 42, nPer: Number($('nPer').value) || 20 };
+  $('btnStart').disabled = true;
+  try {
+    const r = await api(`/api/results/${rid}/accuracy/samples?n=${state.nPer}&seed=${state.seed}`);
+    state.pts = r.points;
+    SAMPLE_LAT = r.points.map(p => p.lat);
+    SAMPLE_LON = r.points.map(p => p.lon);
+    state.labels = r.points.map(p => ({ idx: p.idx, pred: p.pred, truth: -2 }));  // -2 未判
+    if (!state.pts.length) { alert('该成果没有可抽样的有效像元'); return; }
+    $('result').style.display = 'none';
+    $('btnSubmit').disabled = true;
+    show();
+  } catch (e) { alert('抽样失败：' + e.message); }
+  finally { $('btnStart').disabled = false; }
+}
+
+function mark(truth) {
+  if (!state.pts.length) return;
+  const cur = state.labels[state.i];
+  if (!cur) return;
+  cur.truth = truth;
+  state.i += 1;
+  show();
+}
+
+async function submit() {
+  const labels = state.labels.filter(x => x.truth >= 0);
+  if (!labels.length) { alert('还没有有效判读'); return; }
+  $('btnSubmit').disabled = true;
+  try {
+    const r = await api(`/api/results/${state.rid}/accuracy`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seed: state.seed, n_per_class: state.nPer, labels }),
+    });
+    render(r);
+    $('saved').innerHTML = `OA <b>${(r.oa * 100).toFixed(1)}%</b> · Kappa <b>${r.kappa}</b> · n=${r.n}（已保存）`;
+    $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // 同时写入持久验证样本库（按经纬度去重，跨成果积累）
+    let lib = null;
+    try {
+      for (const lb of labels) {
+        const pt = state.pts.find(p => p.idx === lb.idx);
+        if (!pt) continue;
+        lib = await api('/api/validate/submit', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lat: SAMPLE_LAT[pt.idx], lon: SAMPLE_LON[pt.idx],
+            truth: lb.truth, pred: lb.pred, result_id: state.rid,
+            annotator: localStorage.getItem('glacier_annotator') || 'anonymous' }) });
+      }
+      await renderLibrary();
+    } catch (e) { /* 库写入失败不影响单成果保存 */ }
+  } catch (e) { alert('保存失败：' + e.message); }
+  finally { $('btnSubmit').disabled = false; }
+}
+
+document.querySelectorAll('.lab').forEach(b => b.onclick = () => mark(Number(b.dataset.t)));
+document.addEventListener('keydown', (e) => {
+  const map = { '1': 1, '2': 2, '3': 0, '4': -1 };
+  if (map[e.key] !== undefined) { e.preventDefault(); mark(map[e.key]); }
+});
+$('btnStart').onclick = start;
+$('btnSubmit').onclick = submit;
+$('resSel').onchange = (e) => loadSaved(e.target.value);
+boot();
+</script>
+</body>
+</html>

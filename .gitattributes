@@ -1,0 +1,8 @@
+# 统一换行：代码/文档用 LF，二进制不转换
+* text=auto eol=lf
+*.png binary
+*.gif binary
+*.mp4 binary
+*.ico binary
+*.woff binary
+*.woff2 binary
