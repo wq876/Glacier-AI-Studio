@@ -154,12 +154,9 @@ class InferenceService:
                     raise ValueError(
                         f"解译区域过大：{x1-x0}×{y1-y0} 像元，单边上限 {C.MAX_REGION_SIDE}"
                         f"（约 80km @10m），请缩小范围或按行政区/子区分块解译")
-                # 外扩读取：让「用户框内」像素获得充分滑窗覆盖，
-                # 推理后只丢弃外扩部分，框内结果完整保留（不丢边缘）
-                ry0 = max(0, y0 - C.CROP_MARGIN)
-                ry1 = min(src.height, y1 + C.CROP_MARGIN)
-                rx0 = max(0, x0 - C.CROP_MARGIN)
-                rx1 = min(src.width, x1 + C.CROP_MARGIN)
+                # 方案 A：直接读取用户框选范围，不外扩上下文。
+                # predict_tile 内部仍使用反射 padding 为滑窗提供边缘上下文。
+                ry0, ry1, rx0, rx1 = y0, y1, x0, x1
                 if ry1 - ry0 < 8 or rx1 - rx0 < 8:
                     raise ValueError(f"解译范围过小（{rx1-rx0}×{ry1-ry0} 像元）")
                 idxs = self._band_indices(src.count)
@@ -212,21 +209,12 @@ class InferenceService:
         out_y0 = read_win[0] + ec_y
         out_x0 = read_win[1] + ec_x
 
-        # 2) 框选区域：再裁到用户框内 —— 外扩部分丢弃，框内完整保留
+        # 2) 方案 A 下输入已经是用户框选范围，不再进行内侧二次裁切。
         if crop:
-            cy0 = max(0, y0 - out_y0)
-            cy1 = min(H, y1 - out_y0)
-            cx0 = max(0, x0 - out_x0)
-            cx1 = min(W, x1 - out_x0)
-            if cy1 <= cy0 or cx1 <= cx0:
-                raise ValueError("所选区域与影像有效数据范围无重叠")
-            pred = pred[cy0:cy1, cx0:cx1]
-            final_prob = final_prob[:, cy0:cy1, cx0:cx1]
-            slope = slope[cy0:cy1, cx0:cx1]
-            dem = dem[cy0:cy1, cx0:cx1]
-            out_y0 += cy0
-            out_x0 += cx0
-            H, W = pred.shape
+            expected_h, expected_w = y1 - y0, x1 - x0
+            if (H, W) != (expected_h, expected_w):
+                raise ValueError(
+                    f"推理输出尺寸异常：得到 {W}×{H}，期望 {expected_w}×{expected_h}")
 
         # 3) 用「实际输出区域」重算 transform 与 profile（地理参考必须与裁剪严格同步）
         T = base_transform
@@ -239,7 +227,8 @@ class InferenceService:
                 progress_cb("post", 0.82, "后处理开始")
             pred, post_log = run_postprocess(pred, final_prob, slope, dem, self.device,
                                              rgi_shp=rgi_shp,
-                                             profile=profile if rgi_shp else None, verbose=False)
+                                             profile=profile if rgi_shp else None,
+                                             verbose=False, preserve_edge=bool(crop))
         else:
             post_log = ["后处理未启用（apply_post=False）"]
         if progress_cb:

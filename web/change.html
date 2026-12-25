@@ -3,54 +3,66 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="text-scale" content="scale">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>变化监测 · Glacier AI Studio</title>
-<link rel="stylesheet" href="/app.css?v=45">
-<script src="/common.js?v=45"></script>
+<link rel="stylesheet" href="/app.css?v=69">
+<script src="/common.js?v=62"></script>
 <script src="/vendor/echarts.min.js"></script>
 <script src="/vendor/maplibre-gl.js"></script>
 <link rel="stylesheet" href="/vendor/maplibre-gl.css">
 <style>
   body { overflow: auto; }
-  .page { max-width: 1360px; margin: 0 auto; padding: 18px 22px 40px; }
-  .hd { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
-  .hd h1 { font-size: 16px; font-weight: 650; margin: 0; }
-  .hd .sub { font-size: 11.5px; color: var(--text-2); }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 15px 17px; }
-  .card h3 { font-size: 12.5px; font-weight: 600; margin: 0 0 10px; }
+  .page { max-width: 1460px; margin: 0 auto; padding: 24px 28px 48px; }
+  .hd { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; min-height: 62px; }
+  .hd h1 { font-size: clamp(1.72rem, 1.45rem + .5vw, 1.95rem); line-height: 1.15; font-weight: 700; margin: 0; }
+  .hd .sub { font-size: .86rem; color: var(--text-2); padding-bottom: 2px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 15px 17px; }
+  .card h3 { font-size: .92rem; font-weight: 650; margin: 0 0 10px; }
   .grid { display: grid; gap: 14px; }
   .g2 { grid-template-columns: repeat(2, 1fr); }
   .g3 { grid-template-columns: 1.1fr 1fr 1fr; }
   .g4 { grid-template-columns: repeat(4, 1fr); }
-  label { font-size: 11px; color: var(--text-2); display: block; margin-bottom: 5px; }
+  label { font-size: .82rem; color: var(--text-2); display: block; margin-bottom: 5px; }
   select, input {
     background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
-    border-radius: 7px; padding: 8px 10px; font-size: 12.5px; width: 100%;
+    border-radius: 7px; padding: 9px 10px; font-size: .86rem; width: 100%;
   }
   .row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
   .row > div { flex: 1; min-width: 130px; }
   .btn {
     padding: 9px 16px; border-radius: 8px; border: 1px solid var(--line-strong);
-    background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 12.5px;
+    background: var(--panel-2); color: var(--text); cursor: pointer; font-size: .86rem;
   }
   .btn.primary { background: linear-gradient(135deg, #0891b2, #0284c7); border-color: transparent; color: #fff; }
   .btn:disabled { opacity: .5; cursor: not-allowed; }
-  .gap-note { font-size: 11px; margin-top: 8px; padding: 7px 10px; border-radius: 7px; }
+  .gap-note { font-size: .82rem; margin-top: 8px; padding: 8px 10px; border-radius: 7px; }
   .gap-note.ok { color: #67e8f9; background: rgba(34,211,238,.08); }
   .gap-note.warn { color: #fbbf24; background: rgba(251,191,36,.08); }
   .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-  .kpi .k { font-size: 11px; color: var(--text-2); margin-bottom: 7px; }
-  .kpi .v { font-size: 21px; font-weight: 650; font-family: var(--mono); }
-  .kpi .v .u { font-size: 11px; font-weight: 400; color: var(--text-2); margin-left: 3px; }
+  .kpi .k { font-size: .82rem; color: var(--text-2); margin-bottom: 7px; }
+  .kpi .v { font-size: 1.45rem; font-weight: 650; font-family: var(--mono); }
+  .kpi .v .u { font-size: .8rem; font-weight: 400; color: var(--text-2); margin-left: 3px; }
   .chart { width: 100%; height: 290px; }
   #map { height: 420px; border-radius: 10px; overflow: hidden; background: #060a12; }
-  .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 10px; font-size: 10.5px; color: var(--text-2); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 10px; font-size: .8rem; color: var(--text-2); }
   .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 4px; vertical-align: -1px; }
-  .empty { text-align: center; padding: 50px 0; color: var(--text-3); font-size: 13px; }
+  .empty { text-align: left; padding: 34px 0 10px; color: var(--text-3); font-size: .88rem; }
+  .empty-kicker { color: var(--t196); font-size: .82rem; font-weight: 650; letter-spacing: .4px; }
+  .empty-title { color: var(--text); font-size: 1.3rem; font-weight: 650; margin-top: 7px; }
+  .empty-copy { color: var(--text-2); font-size: .88rem; line-height: 1.7; margin-top: 6px; max-width: 720px; }
+  .empty-flow { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 0; margin-top: 26px;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .empty-step { position: relative; padding: 20px 24px 22px 0; min-height: 104px; }
+  .empty-step + .empty-step { border-left: 1px solid var(--line); padding-left: 24px; }
+  .empty-step span { display: block; color: var(--t196); font: 600 .76rem var(--mono); letter-spacing: .8px; }
+  .empty-step b { display: block; color: var(--text); font-size: .95rem; margin-top: 8px; }
+  .empty-step small { display: block; color: var(--text-2); font-size: .82rem; line-height: 1.6; margin-top: 5px; }
+  @media (max-width: 900px) { .empty-flow { grid-template-columns: 1fr; } .empty-step + .empty-step { border-left: 0; border-top: 1px solid var(--line); padding-left: 0; } }
   .progress-track { height: 6px; background: rgba(56,189,248,.12); border-radius: 3px; overflow: hidden; margin-top: 10px; }
   .progress-bar { height: 100%; width: 0; background: linear-gradient(90deg, #0891b2, #38bdf8); transition: width .4s; }
-  .stage { font-size: 11px; color: var(--text-2); margin-top: 7px; }
-  .tag { font-size: 10px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--text-2); }
+  .stage { font-size: .82rem; color: var(--text-2); margin-top: 7px; }
+  .tag { font-size: .75rem; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); color: var(--text-2); }
   @media (max-width: 1100px) { .g4,.g3,.g2 { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -61,8 +73,8 @@
     <div><div class="t">Glacier AI Studio</div><div class="s">冰川表碛智能解译平台</div></div>
   </div>
   <nav class="mainnav">
-    <a href="/dashboard.html">总览</a>
     <a href="/workbench.html">智能解译</a>
+    <a href="/dashboard.html">分析总览</a>
     <a href="/analysis.html">专题分析</a>
     <a href="/check.html">精度核验</a>
     <a href="/tasks.html">任务中心</a>
@@ -82,7 +94,7 @@
     <h3>设置对比时段</h3>
     <div class="row">
       <div>
-        <label>区域（行政区名称或经纬度框）</label>
+        <label>区域（6 位行政区代码或 bbox）</label>
         <input id="region" placeholder="6 位行政区代码（如 542625），或粘贴 bbox：80.05,42.13,80.10,42.18">
       </div>
       <div style="max-width:140px">
@@ -115,6 +127,9 @@
       <div><label>T1 成果</label><select id="resT1"></select></div>
       <div><label>T2 成果</label><select id="resT2"></select></div>
       <div style="flex:0 0 auto"><button class="btn" id="btnFromResults">分析这两个成果</button></div>
+    </div>
+    <div class="hint" style="margin-top:8px">
+      T1/T2 应来自同一研究区或具有足够重叠；范围不同时只统计两期交集，不能解释为整个成果区的变化。
     </div>
   </div>
 
@@ -181,7 +196,16 @@
       </div>
     </div>
   </div>
-  <div class="empty" id="empty">请选择时段或成果开始变化监测</div>
+  <div class="empty" id="empty">
+    <div class="empty-kicker">等待一次变化分析</div>
+    <div class="empty-title">选择时段或两期成果，生成变化证据图版</div>
+    <div class="empty-copy">系统会先对齐两期分类栅格，再计算稳定区、碛化区和去碛区，并提取可定位的变化斑块。</div>
+    <div class="empty-flow">
+      <div class="empty-step"><span>01 / ALIGN</span><b>统一网格与有效交集</b><small>避免不同范围被误解释为真实变化</small></div>
+      <div class="empty-step"><span>02 / MATRIX</span><b>类别转移矩阵</b><small>量化裸冰、表碛和背景之间的面积流向</small></div>
+      <div class="empty-step"><span>03 / PATCH</span><b>重点变化斑块</b><small>在地图上定位并回到原始影像人工核验</small></div>
+    </div>
+  </div>
 </div>
 
 <script src="/change.js?v=45"></script>

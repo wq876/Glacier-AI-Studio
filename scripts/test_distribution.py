@@ -48,7 +48,13 @@ def main():
     for cls in ("bare_ice", "debris"):
         arr = d[cls]
         total = sum(x["area_km2"] for x in arr)
-        check(f"{cls} 面积合计 > 0", total > 0, f"{total:.3f} km²")
+        if total <= 0:
+            check(f"{cls} 无像元时面积合计为 0", total == 0, f"{total:.3f} km²")
+            check(f"{cls} 无像元时密度全为 0",
+                  all(float(x["density"]) == 0 for x in arr), "")
+            check(f"{cls} 无像元时各 bin 像元数为 0",
+                  all(int(x["pixels"]) == 0 for x in arr), "")
+            continue
         dens = sum(x["density"] for x in arr) * d["bin_width"]
         check(f"{cls} 密度积分 ≈ 1", abs(dens - 1.0) < 0.02, f"{dens:.4f}")
         check(f"{cls} 每 bin 有像元数", all(x["pixels"] >= 0 for x in arr), "")

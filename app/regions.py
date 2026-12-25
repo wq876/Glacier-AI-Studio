@@ -53,6 +53,15 @@ def get(adcode):
     return None
 
 
+def children(parent):
+    """返回某级行政区的直接子级，用于省/市/区县联动。"""
+    parent = int(parent)
+    return sorted(
+        [r for r in load_index() if int(r.get("parent") or 0) == parent],
+        key=lambda x: x["adcode"],
+    )
+
+
 def overlap_ratio(adcode, img_bounds_4326):
     """判断行政区多边形与影像范围的**实际**重叠（非 bbox 近似）。
 

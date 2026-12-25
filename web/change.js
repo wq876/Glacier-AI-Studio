@@ -200,7 +200,7 @@ async function showResult(tid) {
     `表碛 ${fmt(a.debris_t1_km2)} → ${fmt(a.debris_t2_km2)} km²`,
     `稳定裸冰 ${fmt(a.stable_ice_km2)} / 稳定表碛 ${fmt(a.stable_debris_km2)} km²`,
     `模型：${r.model_profile || "—"}　时段：${y1} → ${y2}`,
-    r.geometry_aligned ? "注：两期栅格几何略有差异，已按最近邻对齐到 T1 网格" : "",
+    r.geometry_aligned ? "注：两期栅格几何不一致，已按最近邻对齐到 T1 网格，并仅统计两期有效交集" : "",
   ].filter(Boolean).join("<br>");
 
   const m = r.matrix || [];

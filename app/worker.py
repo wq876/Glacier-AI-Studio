@@ -94,7 +94,7 @@ def _quality_gate(img_path, params, task_id):
     return r
 
 
-def _build_meta(params, quality, extra=None):
+def _build_meta(params, quality, extra=None, gee_meta=None):
     """构建成果追溯元数据（模型/数据/参数/质量/方法）。"""
     m = {
         "model": {
@@ -114,11 +114,15 @@ def _build_meta(params, quality, extra=None):
             "crop": params.get("crop"), "bbox": params.get("bbox"),
             "polygon": bool(params.get("polygon")),
             "region_adcode": params.get("region_adcode"),
+            "inference_context_px": 0,
+            "edge_policy": "direct_selection_inference_no_inner_trim_preserve_border_components",
         },
         "preprocess_version": "v1",
         "area_method": "latitude_band_sphere_integral",
         "quality": quality,
     }
+    if gee_meta:
+        m["gee"] = gee_meta
     if extra:
         m.update(extra)
     return m
@@ -223,7 +227,7 @@ def _run_change_task_impl(task_id, params, created):
         p["year"] = year
         p["label"] = f"change_{label}_{year}"
         try:
-            img = _prepare_gee_imagery(task_id, p)
+            img, gee_meta = _prepare_gee_imagery(task_id, p)
         except Exception as e:
             msg = str(e)
             raise ValueError(
@@ -239,6 +243,7 @@ def _run_change_task_impl(task_id, params, created):
         tifs.append(out)
         common[f"quality_{label}"] = q
         common[f"imagery_{label.lower()}"] = img["id"]  # 追溯 T1/T2 输入影像
+        common[f"gee_{label.lower()}"] = gee_meta
         if idx == 1:  # T2 影像关联到任务，供分析页 zonal 统计使用
             db.update_task(task_id, imagery_id=img["id"])
 
@@ -267,6 +272,8 @@ def _run_change_task_impl(task_id, params, created):
             "year_t1": y1, "year_t2": y2,
             "imagery_t1": common.get("imagery_t1"),  # T1 输入影像追溯
             "imagery_t2": common.get("imagery_t2"),
+            "gee_t1": common.get("gee_t1"),
+            "gee_t2": common.get("gee_t2"),
             "quality_t1": common.get("quality_T1"),
             "area_method": "latitude_band_sphere_integral (change matrix)",
         }),
@@ -281,12 +288,13 @@ def run_task(task_id):
         db.update_task(task_id, status="running", started_at=db.now(), stage="初始化", progress=0.01)
         params = json.loads(t["params_json"]) if t["params_json"] else {}
         task_type = t.get("type") or "local"
+        gee_meta = None
         if task_type == "change":
             _run_change_task(task_id, params)
             return
         if task_type == "gee":
             # GEE 任务：先融合+下载影像，再走同一套推理流程
-            img = _prepare_gee_imagery(task_id, params)
+            img, gee_meta = _prepare_gee_imagery(task_id, params)
             db.update_task(task_id, imagery_id=img["id"], progress=0.30)
         else:
             img = db.get_imagery(t["imagery_id"]) if t["imagery_id"] else None
@@ -363,6 +371,7 @@ def run_task(task_id):
             auto_rgi=auto_rgi, apply_post=apply_post, mask_geoms=mask_geoms,
             progress_cb=_progress_cb_factory(task_id),
         )
+        output_bounds = _raster_bounds_4326(out_tif)
 
         # 真实面积统计（纬度带积分 + 等积重投影交叉验证）
         from .stats import area_stats
@@ -385,7 +394,13 @@ def run_task(task_id):
             task_id, class_tif=str(out_tif), csv_path=csv_path,
             model_profile=C.MODEL_PROFILE,
             meta=_build_meta(params, quality,
-                             extra={"imagery_id": img["id"], "task_type": task_type}),
+                             extra={
+                                 "imagery_id": img["id"], "task_type": task_type,
+                                 "requested_bounds": bbox,
+                                 "output_bounds": output_bounds,
+                                 "output_shape": r.get("output_shape"),
+                             },
+                             gee_meta=gee_meta),
             stats=stats, finish_task=True)
         # 任务状态已由 create_result_full 在同一事务中置为 succeeded
     except Exception as e:
@@ -415,6 +430,17 @@ def _write_stats_csv(task_id, area):
         for cls, v in area["per_class_area_km2"].items():
             w.writerow([f"area_{cls}", v, "km2"])
     return p
+
+
+def _raster_bounds_4326(path):
+    """栅格范围转 EPSG:4326，用于核对输出与框选范围。"""
+    import rasterio
+    from rasterio.warp import transform_bounds
+    with rasterio.open(str(path)) as src:
+        b = src.bounds
+        if src.crs is not None and str(src.crs) != "EPSG:4326":
+            return list(transform_bounds(str(src.crs), "EPSG:4326", *b))
+        return list(b)
 
 
 def submit(task_id):
@@ -497,13 +523,19 @@ def _prepare_gee_imagery(task_id, params):
         allow_neighbor=params.get("allow_neighbor", True),
         day_range=tuple(params.get("day_range") or (180, 300)),
         cloud_steps=tuple(params.get("cloud_steps") or (10, 20, 30)),
+        image_ids=params.get("image_ids"),
+        date_ranges=params.get("date_ranges"),
+        year_end=params.get("year_end"),
     )
     if img is None:
         raise ValueError(meta.get("error") or "GEE 融合失败（该区域无可用影像）")
 
-    _cond = (f"S2 {meta['n_s2']} 景 · {meta['years'][0]}-{meta['years'][1]}"
-             + ("（含邻近年）" if meta.get("neighbor_used") else "")
-             + f" · 云量<{meta['cloud_used']}%")
+    if meta.get("manual"):
+        _cond = f"S2 {meta['n_s2']} 景 · 手动选择"
+    else:
+        _cond = (f"S2 {meta['n_s2']} 景 · {meta['years'][0]}-{meta['years'][1]}"
+                 + ("（含邻近年）" if meta.get("neighbor_used") else "")
+                 + f" · 云量<{meta['cloud_used']}%")
     import math as _math
     _dpp = 10 / 111320.0
     _W = max(1, int(round((b[2] - b[0]) / _dpp)))
@@ -526,4 +558,4 @@ def _prepare_gee_imagery(task_id, params):
     except Exception:
         dst.unlink(missing_ok=True)
         raise
-    return db.get_imagery(iid)
+    return db.get_imagery(iid), meta

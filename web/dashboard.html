@@ -3,56 +3,165 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="text-scale" content="scale">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>冰川监测总览 · Glacier AI Studio</title>
-<link rel="stylesheet" href="/app.css?v=40">
+<link rel="stylesheet" href="/app.css?v=69">
 <link rel="stylesheet" href="/vendor/maplibre-gl.css">
-<script src="/common.js?v=40"></script>
+<script src="/common.js?v=62"></script>
 <script src="/vendor/maplibre-gl.js"></script>
 <script src="/vendor/echarts.min.js"></script>
 <style>
   body { overflow: auto; }
-  .wrap { max-width: 1460px; margin: 0 auto; padding: 14px 16px 40px; }
-  .topmeta { display: flex; gap: 13px; align-items: center; margin-left: auto; font-size: 11.5px; color: var(--text-2); }
-  .topmeta b { color: var(--text); font-weight: 500; }
-  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 12px; }
-  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 10px 13px; }
-  .kpi .k { font-size: 11px; color: var(--text-3); }
-  .kpi .v { font-size: 21px; font-weight: 600; margin-top: 3px; line-height: 1.15; }
-  .kpi .v .u { font-size: 11px; color: var(--text-3); margin-left: 2px; font-weight: 400; }
-  .kpi .sub { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
-  .main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr); gap: 12px; }
-  @media (max-width: 1080px) { .main { grid-template-columns: 1fr; } .kpis { grid-template-columns: repeat(2, 1fr); } }
-  .mapcard { padding: 0; overflow: hidden; position: relative; display: flex; }
-  #map { height: 470px; min-height: 470px; flex: 1; width: 100%; background: #070b12; }
-  @media (max-width: 1080px) { #map { height: 360px; } }
+  .wrap { max-width: 1680px; margin: 0 auto; padding: 14px 28px 40px; }
+  .dash-head { display: flex; align-items: flex-end; gap: 18px; min-height: 50px; margin-bottom: 10px; }
+  .dash-head h1 { font-size: clamp(1.72rem, 1.45rem + .5vw, 1.95rem); line-height: 1.15; font-weight: 700; margin: 0; }
+  .dash-head .sub { color: var(--text-2); font-size: .88rem; line-height: 1.6; margin-top: 7px; }
+  .result-toolbar {
+    display: flex; align-items: center; gap: 28px; flex-wrap: wrap;
+    margin-bottom: 10px; padding: 8px 13px;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+  }
+  .result-toolbar .fact { min-width: 0; }
+  .result-toolbar .fact span {
+    display: block; color: var(--text-3); font-size: .75rem; margin-bottom: 3px;
+  }
+  .result-toolbar .fact b {
+    display: block; max-width: 300px; color: var(--text); font-size: .86rem; font-weight: 550;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .result-toolbar .actions {
+    margin-left: auto; display: flex; align-items: center; gap: 10px;
+  }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 10px; }
+  .kpi { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 11px 15px; }
+  .kpi .k { font-size: .82rem; color: var(--text-2); }
+  .kpi .v { font-size: 1.65rem; font-weight: 650; margin-top: 5px; line-height: 1.14; }
+  .kpi .v .u { font-size: .82rem; color: var(--text-3); margin-left: 3px; font-weight: 400; }
+  .kpi .sub { font-size: .78rem; color: var(--text-3); margin-top: 4px; }
+  .main {
+    display: grid; grid-template-columns: minmax(560px, .88fr) minmax(0, 1.32fr);
+    gap: 18px; align-items: stretch;
+  }
+  @media (max-width: 1180px) {
+    .main { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+  }
+  .mapcard {
+    padding: 0; overflow: hidden; position: relative; display: flex; border-radius: 8px;
+    min-height: 658px; background: #070c13;
+    box-shadow: 0 18px 44px rgba(0,0,0,.22);
+  }
+  #map { height: 100%; min-height: 658px; flex: 1; width: 100%; background: #070b12; }
+  @media (max-width: 1180px) { #map { height: 480px; min-height: 480px; } }
   .maptools { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; align-items: center;
     background: rgba(9, 14, 22, .84); border: 1px solid var(--line); border-radius: 9px; padding: 5px 7px; }
-  .maptools button { font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line);
+  .maptools button { font-size: .78rem; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--line);
     background: transparent; color: var(--text-2); cursor: pointer; }
   .maptools button.on { background: rgba(34, 211, 238, .16); color: #67e8f9; border-color: rgba(34,211,238,.45); }
   .maptools input[type=range] { width: 74px; }
   .maplegend { position: absolute; left: 10px; bottom: 10px; background: rgba(9, 14, 22, .84);
-    border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 10.5px; color: var(--text-2);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: .78rem; color: var(--text-2);
     display: flex; gap: 11px; flex-wrap: wrap; }
   .maplegend i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-right: 4px; }
-  .side { display: flex; flex-direction: column; gap: 10px; }
-  .side .card { padding: 10px 12px; }
-  .side h3 { margin-bottom: 4px; font-size: 12.5px; }
-  .mini { height: 92px; }
-  .side .hint { font-size: 10.5px; margin: 0 0 2px; }
-  .bottom { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; margin-top: 12px; }
+  .side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+  .side .card {
+    padding: 0; background: var(--paper); color: var(--ink); overflow: hidden;
+    border-color: rgba(23,37,49,.10);
+    box-shadow:
+      0 10px 26px rgba(0,0,0,.11),
+      inset 0 1px 0 rgba(255,255,255,.82);
+  }
+  .evidence-card {
+    min-height: 322px; display: flex; flex-direction: column;
+    background-image: radial-gradient(
+      circle at 1px 1px, rgba(23,37,49,.035) .55px, transparent .75px);
+    background-size: 13px 13px;
+  }
+  .evidence-copy {
+    flex: 0 0 auto; min-height: 78px; padding: 15px 17px 0;
+    border-bottom: 1px solid rgba(23,37,49,.08);
+  }
+  .side h3 { margin-bottom: 4px; font-size: .98rem; color: var(--ink); }
+  .mini { flex: 1; height: 220px; min-height: 0; }
+  .side .hint, .side .empty { font-size: .8rem; margin: 0 0 11px; color: var(--ink-2); line-height: 1.55; }
+  .side .btn-xs { color: var(--ink); border-color: rgba(23,37,49,.22); }
+  .side .row2 { border-bottom-color: rgba(23,37,49,.12); }
+  #qualityBox { padding: 15px 17px 17px; font-size: .84rem; }
+  #qualityBox .btn-xs { margin-top: 8px; }
+  .focus-card {
+    position: absolute; right: 13px; top: 14px; z-index: 12;
+    width: min(300px, calc(100% - 26px)); padding: 13px 14px 12px;
+    border: 1px solid rgba(23,37,49,.14); border-radius: 8px;
+    color: var(--ink); background: rgba(248,249,250,.96);
+    box-shadow: 0 16px 42px rgba(0,0,0,.28);
+    backdrop-filter: blur(12px);
+  }
+  .focus-card[hidden] { display: none; }
+  .focus-head { display: flex; align-items: center; gap: 10px; }
+  .focus-eyebrow {
+    color: #287d92; font-family: var(--mono); font-size: .72rem; font-weight: 700;
+  }
+  .focus-card h4 { margin-top: 2px; color: var(--ink); font-size: 1rem; font-weight: 680; }
+  .focus-close {
+    margin-left: auto; width: 26px; height: 26px; border: 1px solid rgba(23,37,49,.15);
+    border-radius: 6px; color: var(--ink-2); background: transparent; cursor: pointer;
+  }
+  .focus-close:hover { color: var(--ink); background: rgba(23,37,49,.06); }
+  .focus-body {
+    display: grid; gap: 5px; margin-top: 10px; color: var(--ink-2);
+    font-size: .84rem; line-height: 1.55;
+  }
+  .focus-body b { color: var(--ink); font-weight: 650; }
+  .chg-row {
+    width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px; align-items: center; padding: 8px 4px; border: 0;
+    border-bottom: 1px dashed var(--line); color: var(--text-2);
+    background: transparent; font: inherit; font-size: .82rem; text-align: left; cursor: pointer;
+  }
+  .chg-row:hover { color: var(--text); background: rgba(88,201,237,.05); }
+  .chg-row b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+  .bottom { display: grid; grid-template-columns: 1fr 1.25fr; gap: 16px; margin-top: 16px; }
   @media (max-width: 1080px) { .bottom { grid-template-columns: 1fr; } }
-  .row2 { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  .analysis-brief {
+    display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, .65fr) auto;
+    gap: 24px; align-items: center; margin-top: 0; margin-bottom: 12px; padding: 12px 17px;
+    color: var(--ink); background: var(--paper);
+    background-image: radial-gradient(
+      circle at 1px 1px, rgba(23,37,49,.035) .55px, transparent .75px);
+    background-size: 13px 13px;
+    border: 1px solid rgba(23,37,49,.11); border-radius: 8px;
+    box-shadow: 0 12px 30px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.72);
+  }
+  .analysis-brief .eyebrow {
+    color: #257f96; font-size: .76rem; font-weight: 700; letter-spacing: .5px;
+  }
+  .analysis-brief h2 {
+    color: var(--ink); font-size: 1.12rem; line-height: 1.35; font-weight: 680; margin-top: 4px;
+  }
+  .analysis-brief .facts {
+    color: var(--ink-2); font-size: .86rem; line-height: 1.6; margin-top: 4px;
+  }
+  .terrain-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .terrain-metrics span { display: block; color: var(--ink-3); font-size: .76rem; margin-bottom: 4px; }
+  .terrain-metrics b { display: block; color: var(--ink); font-size: .95rem; font-weight: 650; }
+  .analysis-brief .btn-xs {
+    color: var(--ink); border-color: rgba(23,37,49,.24); white-space: nowrap;
+  }
+  @media (max-width: 1200px) {
+    .analysis-brief { grid-template-columns: 1fr; }
+    .terrain-metrics { max-width: 520px; }
+  }
+  .row2 { display: flex; justify-content: space-between; font-size: .84rem; padding: 4px 0; border-bottom: 1px dashed var(--line); }
   .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
   @media (max-width: 1080px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
-  .tile { padding: 9px 10px; border-radius: 9px; text-decoration: none;
+  .tile { padding: 10px 12px; border-radius: 7px; text-decoration: none;
     background: var(--panel-2, #121a26); border: 1px solid var(--line);
     display: flex; align-items: center; gap: 7px; color: var(--text); transition: border-color .15s; }
   .tile:hover { border-color: rgba(34,211,238,.45); }
   .tile .ic { color: #67e8f9; font-size: 13px; }
-  .tile .name { font-size: 12px; color: var(--text); }
-  .qbadge { display: inline-block; font-size: 10.5px; padding: 2px 7px; border-radius: 5px; }
+  .tile .name { font-size: .84rem; color: var(--text); }
+  .qbadge { display: inline-block; font-size: .8rem; padding: 2px 7px; border-radius: 5px; border: 1px solid rgba(23,37,49,.10); }
   .qbadge.PASS { background: rgba(52,211,153,.14); color: #34d399; }
   .qbadge.WARNING { background: rgba(251,191,36,.14); color: #fbbf24; }
   .qbadge.BLOCKED { background: rgba(248,113,113,.16); color: #f87171; }
@@ -65,31 +174,52 @@
     <div><div class="t">Glacier AI Studio</div><div class="s">冰川表碛智能解译平台</div></div>
   </div>
   <nav class="mainnav" style="margin-left:auto;margin-right:14px">
-      <a href="/dashboard.html" class="active">总览</a>
       <a href="/workbench.html">智能解译</a>
+      <a href="/dashboard.html" class="active">分析总览</a>
       <a href="/analysis.html">专题分析</a>
       <a href="/check.html">精度核验</a>
       <a href="/tasks.html">任务中心</a>
       <a href="/results.html">成果中心</a>
       <a href="/change.html">变化监测</a>
   </nav>
-  <div class="topmeta">
-    <span>研究区 <b id="mRegion">—</b></span>
-    <span>影像日期 <b id="mDate">—</b></span>
-    <span>更新 <b id="mUpdated">—</b></span>
-    <span id="mQuality"></span>
-    <a class="btn-xs" id="mReport" href="#" target="_blank">导出报告 PDF</a>
-  </div>
 </header>
 
 <div class="wrap">
-  <div class="kpis">
-    <div class="kpi"><div class="k">去重监测成果</div><div class="v" id="kResults">—</div></div>
-    <div class="kpi"><div class="k">冰川面积</div><div class="v" id="kGlacier">—<span class="u">km²</span></div><div class="sub" id="kGlacierSub"></div></div>
-    <div class="kpi"><div class="k">裸冰面积</div><div class="v" id="kIce">—<span class="u">km²</span></div></div>
-    <div class="kpi"><div class="k">表碛面积</div><div class="v" id="kDeb">—<span class="u">km²</span></div></div>
-    <div class="kpi"><div class="k">表碛覆盖率</div><div class="v" id="kRatio">—<span class="u">%</span></div></div>
+  <div class="dash-head">
+    <div>
+      <h1>分析结果总览</h1>
+      <div class="sub">智能解译完成后，在这里核对分类结构、地形关系、质量状态与变化线索</div>
+    </div>
   </div>
+  <div class="result-toolbar">
+    <div class="fact"><span>当前分析成果</span><b id="mRegion">—</b></div>
+    <div class="fact"><span>纳入成果</span><b id="kResults">—</b></div>
+    <div class="fact"><span>影像日期</span><b id="mDate">—</b></div>
+    <div class="fact"><span>更新时间</span><b id="mUpdated">—</b></div>
+    <div class="actions">
+      <span id="mQuality"></span>
+      <a class="btn-xs" id="mReport" href="#" target="_blank">导出报告 PDF</a>
+    </div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="k">冰川总面积</div><div class="v" id="kGlacier">—<span class="u">km²</span></div><div class="sub" id="kGlacierSub">裸冰与表碛合计</div></div>
+    <div class="kpi"><div class="k">裸冰面积</div><div class="v" id="kIce">—<span class="u">km²</span></div></div>
+    <div class="kpi"><div class="k">表碛覆盖率</div><div class="v" id="kRatio">—<span class="u">%</span></div><div class="sub">表碛面积 <span id="kDeb">—</span> km²</div></div>
+  </div>
+
+  <section class="analysis-brief">
+    <div>
+      <div class="eyebrow">关键结论</div>
+      <h2 id="briefHeadline">正在整理当前成果…</h2>
+      <div class="facts" id="briefFacts"></div>
+    </div>
+    <div class="terrain-metrics">
+      <div><span>分析区面积</span><b id="terrainArea">—</b></div>
+      <div><span>地形起伏</span><b id="terrainRelief">—</b></div>
+      <div><span>坡向分析</span><b id="terrainAspect">—</b></div>
+    </div>
+    <a class="btn-xs" id="briefAnalysisLink" href="/analysis.html">进入专题分析 →</a>
+  </section>
 
   <div class="main">
     <div class="card mapcard">
@@ -105,25 +235,45 @@
         <span><i style="background:#1b222c"></i>背景</span>
         <span style="color:var(--text-3)">真实融合影像 + 模型分类</span>
       </div>
+      <div class="focus-card" id="focusCard" hidden>
+        <div class="focus-head">
+          <div>
+            <div class="focus-eyebrow" id="focusEyebrow">地图聚焦</div>
+            <h4 id="focusTitle">当前筛选</h4>
+          </div>
+          <button class="focus-close" id="focusClose" type="button" aria-label="清除地图聚焦">×</button>
+        </div>
+        <div class="focus-body" id="focusBody"></div>
+      </div>
     </div>
 
     <div class="side">
-      <div class="card">
-        <h3>分类构成</h3>
-        <div id="pie" class="mini" style="height:118px"></div>
+      <div class="card evidence-card">
+        <div class="evidence-copy">
+          <h3>分类构成</h3>
+          <div class="hint">裸冰、表碛与背景按分析区面积占比</div>
+        </div>
+        <div id="pie" class="mini"></div>
       </div>
-      <div class="card">
-        <h3>高程分布</h3>
-        <div class="hint">500 m 分档；细分曲线见专题分析</div>
+      <div class="card evidence-card">
+        <div class="evidence-copy">
+          <h3>高程分布</h3>
+          <div class="hint">每 100 m 一档；点击柱形可聚焦地图</div>
+        </div>
         <div id="elevMini" class="mini"></div>
       </div>
-      <div class="card">
-        <h3>坡度分布</h3>
-        <div class="hint">柱=该坡度带冰川面积</div>
+      <div class="card evidence-card">
+        <div class="evidence-copy">
+          <h3>坡度分布</h3>
+          <div class="hint">每 5° 一档；点击柱形可聚焦地图</div>
+        </div>
         <div id="slopeMini" class="mini"></div>
       </div>
-      <div class="card">
-        <h3>质量与追溯</h3>
+      <div class="card evidence-card">
+        <div class="evidence-copy">
+          <h3>质量与追溯</h3>
+          <div class="hint">模型、质量结论与面积口径</div>
+        </div>
         <div id="qualityBox" class="hint" style="line-height:1.9">—</div>
       </div>
     </div>
@@ -183,6 +333,146 @@ function fmt(t) {
 
 let map = null;
 const charts = {};
+const view = {
+  resultId: null,
+  zones: { elevation: [], slope: [] },
+  terrainFocus: null,
+  terrainUrl: null,
+  patchFocus: null,
+};
+
+function removeMapSource(id) {
+  if (!map) return;
+  const layers = map.getStyle()?.layers || [];
+  layers.filter((layer) => layer.source === id).forEach((layer) => {
+    if (map.getLayer(layer.id)) map.removeLayer(layer.id);
+  });
+  if (map.getSource(id)) map.removeSource(id);
+}
+
+function setFocusCard(eyebrow, title, rows) {
+  $('focusEyebrow').textContent = eyebrow;
+  $('focusTitle').textContent = title;
+  $('focusBody').innerHTML = rows.map((row) => `<div>${row}</div>`).join('');
+  $('focusCard').hidden = false;
+}
+
+function clearTerrainOverlay() {
+  removeMapSource('terrain-focus');
+  if (map && map.getLayer('cls')) {
+    map.setPaintProperty('cls', 'raster-opacity', Number($('opacity').value) / 100);
+  }
+  if (view.terrainUrl) URL.revokeObjectURL(view.terrainUrl);
+  view.terrainUrl = null;
+  view.terrainFocus = null;
+}
+
+function clearPatchOverlay() {
+  removeMapSource('patch-focus');
+  view.patchFocus = null;
+}
+
+function clearFocus() {
+  clearTerrainOverlay();
+  clearPatchOverlay();
+  $('focusCard').hidden = true;
+}
+
+async function focusTerrainZone(kind, zone) {
+  if (!map || !view.resultId || !zone) return false;
+  try {
+    const response = await fetch(
+      `/api/results/${view.resultId}/terrain-overlay.png?kind=${kind}` +
+      `&lower=${encodeURIComponent(zone.lower)}&upper=${encodeURIComponent(zone.upper)}`,
+    );
+    if (!response.ok) {
+      let message = response.statusText;
+      try { message = (await response.json()).detail || message; } catch (e) {}
+      throw new Error(message);
+    }
+    const bounds = (response.headers.get('X-Image-Bounds') || '')
+      .split(',').map(Number);
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    clearTerrainOverlay();
+    clearPatchOverlay();
+    view.terrainUrl = url;
+    map.addSource('terrain-focus', {
+      type: 'image', url,
+      coordinates: [
+        [bounds[0], bounds[3]], [bounds[2], bounds[3]],
+        [bounds[2], bounds[1]], [bounds[0], bounds[1]],
+      ],
+    });
+    map.addLayer({
+      id: 'terrain-focus-layer', type: 'raster', source: 'terrain-focus',
+      paint: { 'raster-opacity': 1, 'raster-fade-duration': 80 },
+    });
+    map.setPaintProperty('cls', 'raster-opacity', .14);
+    map.setLayoutProperty('img', 'visibility', 'visible');
+    map.fitBounds(
+      [[bounds[0], bounds[1]], [bounds[2], bounds[3]]],
+      { padding: 28, duration: 420, maxZoom: 16 },
+    );
+    view.terrainFocus = { kind, zone };
+    const label = kind === 'elevation' ? '高程分带' : '坡度分带';
+    const unit = kind === 'elevation' ? ' m' : '°';
+    setFocusCard('地形聚焦', `${label} ${num(zone.lower, 0)}–${num(zone.upper, 0)}${unit}`, [
+      `冰川面积 <b>${num(zone.glacier_km2, 3)} km²</b>`,
+      `裸冰 / 表碛 <b>${num(zone.bare_ice_km2, 3)} / ${num(zone.debris_km2, 3)} km²</b>`,
+      `表碛率 <b>${zone.debris_ratio == null ? '—' : num(zone.debris_ratio * 100, 1) + '%'}</b>`,
+    ]);
+    return true;
+  } catch (error) {
+    $('focusEyebrow').textContent = '地形聚焦失败';
+    $('focusTitle').textContent = error.message || '区域筛选图不可用';
+    $('focusBody').innerHTML = '<div>分类图仍可继续查看，请关闭后重试。</div>';
+    $('focusCard').hidden = false;
+    return false;
+  }
+}
+
+function focusChangePatch(patch) {
+  if (!map || !patch || !patch.bbox) return false;
+  clearTerrainOverlay();
+  clearPatchOverlay();
+  const [w, s, e, n] = patch.bbox;
+  const ring = [[w, s], [e, s], [e, n], [w, n], [w, s]];
+  const debris = String(patch.group || '').includes('debris');
+  map.addSource('patch-focus', {
+    type: 'geojson',
+    data: {
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [ring] },
+    },
+  });
+  map.addLayer({
+    id: 'patch-focus-fill', type: 'fill', source: 'patch-focus',
+    paint: {
+      'fill-color': debris ? '#f4a65d' : '#58c9ed',
+      'fill-opacity': .20,
+    },
+  });
+  map.addLayer({
+    id: 'patch-focus-line', type: 'line', source: 'patch-focus',
+    paint: {
+      'line-color': debris ? '#ffd0a1' : '#a8efff',
+      'line-width': 2.2,
+    },
+  });
+  map.setLayoutProperty('img', 'visibility', 'visible');
+  map.setPaintProperty('cls', 'raster-opacity', Number($('opacity').value) / 100);
+  map.fitBounds([[w, s], [e, n]], {
+    padding: 64, duration: 420, maxZoom: 16,
+  });
+  view.patchFocus = patch;
+  setFocusCard('变化聚焦', `变化斑块 · ${patch.label || '类型未记录'}`, [
+    `斑块面积 <b>${num(patch.area_km2, 4)} km²</b>`,
+    `有效像元 <b>${Number(patch.pixel_count || 0).toLocaleString('zh-CN')}</b>`,
+    `质心 <span class="mono">${num(patch.centroid?.[0], 4)}, ${num(patch.centroid?.[1], 4)}</span>`,
+  ]);
+  return true;
+}
 
 function initMap(f) {
   const b = f.bounds;
@@ -190,8 +480,11 @@ function initMap(f) {
   if (!map) {
     map = new maplibregl.Map({
       container: 'map',
-      style: { version: 8, sources: {},
-        layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#070b12' } }] },
+      style: {
+        version: 8,
+        sources: {},
+        layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#070b12' } }],
+      },
       center: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2],
       zoom: 12, attributionControl: false, maxZoom: 18,
     });
@@ -207,61 +500,142 @@ function initMap(f) {
         tileSize: 256, minzoom: 0, maxzoom: 18 });
       map.addLayer({ id: 'cls', type: 'raster', source: 'cls',
         paint: { 'raster-opacity': Number($('opacity').value) / 100 } });
-      map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 24, duration: 0 });
+      map.addSource('context', {
+        type: 'raster',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        tileSize: 256, maxzoom: 19,
+      });
+      map.addLayer({
+        id: 'context', type: 'raster', source: 'context',
+        paint: { 'raster-opacity': .66, 'raster-saturation': -.18 },
+      }, 'img');
+      map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 6, duration: 0 });
     });
   } else {
     if (map.getSource('img')) map.getSource('img').setTiles([`/tiles/imagery/${f.imagery_id}/{z}/{x}/{y}.png`]);
     if (map.getSource('cls')) map.getSource('cls').setTiles([`/tiles/${f.result_id}/{z}/{x}/{y}.png`]);
-    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 24, duration: 400 });
+    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 6, duration: 300 });
   }
 }
 
-function miniBar(id, labels, values, color) {
+function miniBar(id, labels, values, color, unit = '', kind = '') {
   if (!charts[id]) charts[id] = echarts.init($(id), null, { renderer: 'canvas' });
   charts[id].setOption({
-    grid: { left: 4, right: 4, top: 6, bottom: 16, containLabel: true },
+    grid: { left: 8, right: 12, top: 18, bottom: labels.length > 8 ? 44 : 32, containLabel: true },
     xAxis: { type: 'category', data: labels,
-      axisLabel: { fontSize: 8.5, color: '#7c8ba1', interval: 0,
+      axisLabel: { fontSize: 12.5, color: '#526475',
+                   interval: labels.length > 12 ? 1 : 0,
                    rotate: labels.length > 6 ? 45 : 0 },
-      axisLine: { lineStyle: { color: 'rgba(148,163,184,.2)' } }, axisTick: { show: false } },
-    yAxis: { type: 'value', axisLabel: { fontSize: 8.5, color: '#7c8ba1' },
-      splitLine: { lineStyle: { color: 'rgba(148,163,184,.10)' } } },
-    tooltip: { trigger: 'axis', textStyle: { fontSize: 11 } },
-    series: [{ type: 'bar', data: values, itemStyle: { color: color }, barMaxWidth: 16 }],
+      axisLine: { lineStyle: { color: 'rgba(40,58,72,.18)' } }, axisTick: { show: false } },
+    yAxis: {
+      type: 'value', name: 'km²', nameTextStyle: { color: '#5f7080', fontSize: 11.5 },
+      axisLabel: { show: false }, splitNumber: 3,
+      splitLine: { lineStyle: { color: 'rgba(40,58,72,.11)' } },
+    },
+    tooltip: {
+      trigger: 'axis', textStyle: { fontSize: 12.5 },
+      formatter: (items) => `${items[0].axisValue}${unit}<br/>冰川面积 ${items[0].value} km²`,
+    },
+    series: [{
+      type: 'bar', data: values,
+      cursor: kind ? 'pointer' : 'default',
+      itemStyle: { color, borderRadius: [3, 3, 0, 0] },
+      emphasis: { itemStyle: { color: kind === 'elevation' ? '#1684a5' : '#b65d22' } },
+      barMaxWidth: values.length > 10 ? 18 : 24,
+    }],
   }, true);
+  charts[id].off('click');
+  if (kind) {
+    charts[id].on('click', (params) => {
+      const zone = view.zones[kind][params.dataIndex];
+      if (zone) focusTerrainZone(kind, zone);
+    });
+  }
 }
 
 async function loadZonal(rid) {
   try {
     const [e, s] = await Promise.all([
-      fetch(`/api/results/${rid}/zonal?kind=elevation`).then((r) => r.json()),
-      fetch(`/api/results/${rid}/zonal?kind=slope`).then((r) => r.json()),
+      fetch(`/api/results/${rid}/zonal?kind=elevation&step=100`).then((r) => r.json()),
+      fetch(`/api/results/${rid}/zonal?kind=slope&step=5`).then((r) => r.json()),
     ]);
-    if (e.zones) miniBar('elevMini', e.zones.map((z) => String(z.lower)),
-      e.zones.map((z) => +(z.glacier_km2 || 0).toFixed(3)), '#38bdf8');
-    if (s.zones) miniBar('slopeMini', s.zones.map((z) => `${z.lower}–${z.upper}`),
-      s.zones.map((z) => +(z.glacier_km2 || 0).toFixed(3)), '#fb923c');
+    view.zones.elevation = e.zones || [];
+    view.zones.slope = s.zones || [];
+    if (e.zones) miniBar('elevMini',
+      e.zones.map((z) => String(z.lower)),
+      e.zones.map((z) => +(z.glacier_km2 || 0).toFixed(3)), '#2396bb', ' m', 'elevation');
+    if (s.zones) miniBar('slopeMini',
+      s.zones.map((z) => String(z.lower)),
+      s.zones.map((z) => +(z.glacier_km2 || 0).toFixed(3)), '#d27a36', '°', 'slope');
   } catch (err) { /* 图表失败不影响主面板 */ }
+}
+
+async function loadBrief(f) {
+  if (!f) return;
+  $('briefAnalysisLink').href = `/analysis.html?rid=${f.result_id}`;
+  try {
+    const [summary, terrain, meta] = await Promise.all([
+      fetch(`/api/results/${f.result_id}/analysis-summary`).then((r) => r.json()),
+      fetch(`/api/results/${f.result_id}/terrain-context`).then((r) => r.json()),
+      fetch(`/api/results/${f.result_id}/meta`)
+        .then((r) => r.ok ? r.json() : null).catch(() => null),
+    ]);
+    $('briefHeadline').textContent = summary.headline || '当前成果已完成分析';
+    $('briefFacts').textContent = (summary.facts || []).join('；');
+    $('terrainArea').textContent = `${num(terrain.area_km2, 2)} km²`;
+    $('terrainRelief').textContent = `${num(terrain.relief_m, 0)} m`;
+    $('terrainAspect').textContent = terrain.aspect_enabled ? '区域尺度已启用' : '局部范围不启用';
+    if (meta && meta.model) {
+      const model = meta.model;
+      const quality = meta.quality || {};
+      $('qualityBox').innerHTML = [
+        `<div>模型 ${esc(model.name || '—')} · ${esc(model.profile || '—')}</div>`,
+        `<div>mIoU ${esc(String(model.mIoU ?? '—'))}</div>`,
+        `<div>质量检查 ${esc(quality.verdict || f.quality_verdict || '—')}</div>`,
+        `<div>面积口径 ${esc(meta.area_method || '—')}</div>`,
+        `<div style="margin-top:5px"><a href="/analysis.html?rid=${f.result_id}" class="btn-xs">查看完整追溯 →</a></div>`,
+      ].join('');
+    }
+  } catch (err) {
+    $('briefHeadline').textContent = '当前成果的扩展分析暂不可用';
+    $('briefFacts').textContent = '分类面积与地图结果不受影响。';
+  }
 }
 
 function renderPie(m) {
   if (!charts.pie) charts.pie = echarts.init($('pie'), null, { renderer: 'canvas' });
   const ice = Number(m.bare_ice_area_km2) || 0;
   const deb = Number(m.debris_area_km2) || 0;
+  const background = Number(m.area_km2_background) || 0;
   if (!ice && !deb) {
     charts.pie.clear();
     charts.pie.setOption({ title: { text: '暂无分类面积', left: 'center', top: 'middle',
-      textStyle: { color: '#7c8ba1', fontSize: 11, fontWeight: 400 } } });
+      textStyle: { color: '#5f7080', fontSize: 12, fontWeight: 400 } } });
     return;
   }
+  const ratio = Number(m.debris_ratio);
   charts.pie.setOption({
     tooltip: { trigger: 'item', formatter: '{b}: {c} km² ({d}%)', textStyle: { fontSize: 11 } },
-    legend: { bottom: 0, textStyle: { color: '#93a4bd', fontSize: 10 }, itemWidth: 9, itemHeight: 9 },
-    series: [{ type: 'pie', radius: ['42%', '66%'], center: ['50%', '44%'],
+    title: Number.isFinite(ratio) ? {
+      text: `${(ratio * 100).toFixed(1)}%`,
+      subtext: '表碛覆盖率',
+      left: 'center', top: '35%',
+      textStyle: { color: '#172733', fontSize: 20, fontWeight: 680, fontFamily: 'Consolas, monospace' },
+      subtextStyle: { color: '#627382', fontSize: 11, lineHeight: 18 },
+    } : undefined,
+    legend: {
+      bottom: 7, left: 'center',
+      textStyle: { color: '#536475', fontSize: 12.5 },
+      itemWidth: 10, itemHeight: 10, itemGap: 13,
+    },
+    series: [{ type: 'pie', radius: ['48%', '70%'], center: ['50%', '45%'],
+      startAngle: 92,
+      itemStyle: { borderColor: '#edf1f3', borderWidth: 3 },
       label: { show: false },
       data: [
-        { name: '裸冰', value: +ice.toFixed(3), itemStyle: { color: '#38bdf8' } },
-        { name: '表碛', value: +deb.toFixed(3), itemStyle: { color: '#fb923c' } },
+        { name: '裸冰', value: +ice.toFixed(3), itemStyle: { color: '#218eaf' } },
+        { name: '表碛', value: +deb.toFixed(3), itemStyle: { color: '#d47835' } },
+        { name: '背景', value: +background.toFixed(3), itemStyle: { color: '#aab6c0' } },
       ] }],
   }, true);
 }
@@ -277,11 +651,20 @@ async function loadChangeTop(change) {
   try {
     const d = await fetch(`/api/results/${latest.result_id}/patches?min_pixels=9`).then((r) => r.json());
     const top = (d.patches || []).slice(0, 3);
-    html += `<div style="color:var(--text-3);font-size:10.5px;margin:7px 0 3px">最大斑块（共 ${(d.patches || []).length} 个）</div>`;
-    html += top.map((p, i) => `<div class="row2"><span>${i + 1}. ${esc(p.label)}</span><b>${num(p.area_km2, 4)} km²</b></div>`).join('');
+    html += `<div style="color:var(--ink-3);font-size:11.5px;margin:7px 0 3px">最大斑块（共 ${(d.patches || []).length} 个）</div>`;
+    html += top.map((p, i) => `
+      <button class="chg-row" type="button" data-patch-index="${i}">
+        <span>${i + 1}. ${esc(p.label)}</span>
+        <b>${num(p.area_km2, 4)} km²</b>
+      </button>`).join('');
     html += `<div style="margin-top:6px"><a href="/change.html" class="btn-xs">查看变化监测 →</a></div>`;
-  } catch (e) { html += '<div class="hint">斑块数据不可用</div>'; }
-  box.innerHTML = html;
+    box.innerHTML = html;
+    box.querySelectorAll('.chg-row').forEach((button) => {
+      button.onclick = () => focusChangePatch(top[Number(button.dataset.patchIndex)]);
+    });
+  } catch (e) {
+    box.innerHTML = `${html}<div class="hint">斑块数据不可用</div>`;
+  }
 }
 
 async function load() {
@@ -292,16 +675,17 @@ async function load() {
     const m = d.metrics || {};
     const f = d.focus || null;
     const n = (d.scope && d.scope.deduped_results) ?? 0;
+    let pieMetrics = m;
 
-    $('kResults').textContent = n;
+    $('kResults').textContent = `${n} 项`;
     $('kGlacier').innerHTML = `${num(m.glacier_area_km2)}<span class="u">km²</span>`;
     $('kIce').innerHTML = `${num(m.bare_ice_area_km2)}<span class="u">km²</span>`;
-    $('kDeb').innerHTML = `${num(m.debris_area_km2)}<span class="u">km²</span>`;
+    $('kDeb').textContent = num(m.debris_area_km2);
     $('kRatio').innerHTML = m.debris_ratio == null ? '—<span class="u">%</span>'
       : `${num(m.debris_ratio * 100)}<span class="u">%</span>`;
-    $('kGlacierSub').textContent = n ? `${n} 个区域累计` : '';
 
     if (f) {
+      view.resultId = f.result_id;
       $('mRegion').textContent = f.imagery_name || `影像 #${f.imagery_id}`;
       const _ym = (f.imagery_name || '').match(/(19|20)\d{2}/);
       const _dateTxt = (f.capture_date || '').slice(0, 10)
@@ -318,13 +702,21 @@ async function load() {
       ].join('');
       initMap(f);
       loadZonal(f.result_id);
+      loadBrief(f);
+      const focusStats = await fetch(`/api/results/${f.result_id}/stats`)
+        .then((response) => response.ok ? response.json() : null)
+        .catch(() => null);
+      if (focusStats) pieMetrics = { ...m, ...focusStats };
     } else {
+      view.resultId = null;
+      view.zones = { elevation: [], slope: [] };
+      clearFocus();
       $('mRegion').textContent = '暂无成果';
       $('qualityBox').textContent = '暂无可用成果（先在「智能解译」跑一次）';
     }
     $('mUpdated').textContent = fmt(d.latest_imagery_time) || '—';
 
-    renderPie(m);
+    renderPie(pieMetrics);
     loadChangeTop(d.change || {});
 
     $('recent').innerHTML = (d.recent_tasks || []).length
@@ -358,9 +750,26 @@ $('tgCls').onclick = () => {
 $('opacity').oninput = (e) => {
   if (map && map.getLayer('cls')) map.setPaintProperty('cls', 'raster-opacity', Number(e.target.value) / 100);
 };
+$('focusClose').onclick = clearFocus;
 window.addEventListener('resize', () => {
   Object.values(charts).forEach((c) => c.resize());
+  if (map) map.resize();
 });
+
+window.DashboardApp = {
+  clearFocus,
+  focusTerrainZone,
+  focusChangePatch,
+  reviewState: () => ({
+    resultId: view.resultId,
+    terrainFocus: view.terrainFocus,
+    patchFocus: view.patchFocus,
+    zones: {
+      elevation: view.zones.elevation.length,
+      slope: view.zones.slope.length,
+    },
+  }),
+};
 
 load();
 </script>

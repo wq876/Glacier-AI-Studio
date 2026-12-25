@@ -46,6 +46,13 @@ def main():
     check("分箱数 >= 5（100m 粒度）", len(zones) >= 5, f"{len(zones)} 档")
     widths = {round(float(r["upper"]) - float(r["lower"]), 1) for r in zones}
     check("每档宽度 = 100m", widths == {100.0}, str(sorted(widths)[:4]))
+    z_default = api(f"/api/results/{rid}/zonal?kind=elevation")
+    default_widths = {
+        round(float(r["upper"]) - float(r["lower"]), 1)
+        for r in z_default.get("zones", [])
+    }
+    check("默认高程分带同样为 100m", default_widths == {100.0},
+          str(sorted(default_widths)[:4]))
 
     print("\n[2] 面积守恒（与单期统计一致）")
     st = db.get_stats(rid)

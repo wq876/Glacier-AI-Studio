@@ -56,6 +56,20 @@ def gpu_dilate(mask_t, ks=3):
     return out.squeeze() > 0
 
 
+def _touches_border(mask_t):
+    """连通域是否接触当前推理窗口边界。
+
+    框选推理时，窗口边界就是用户选区边界。边缘连通域被保留，
+    避免后处理碎片清理造成结果相对选区向内收缩。
+    """
+    return bool(
+        mask_t[0].any().item()
+        or mask_t[-1].any().item()
+        or mask_t[:, 0].any().item()
+        or mask_t[:, -1].any().item()
+    )
+
+
 def fill_internal_holes(mask_t, device, max_hole_size=100):
     hole_t = ~mask_t
     if not hole_t.any():
@@ -147,7 +161,8 @@ def pick_rgi_shp(bounds, shp_files=None):
 
 
 # ---------- S2: 连通域逻辑过滤 ----------
-def remove_isolated(pred_array, device, final_prob=None, rgi_buffer=None):
+def remove_isolated(pred_array, device, final_prob=None, rgi_buffer=None,
+                    preserve_edge=False):
     ice_np = pred_array == 1
     debris_np = pred_array == 2
     labeled_ice, num_ice = label_gpu(ice_np, device)
@@ -174,17 +189,18 @@ def remove_isolated(pred_array, device, final_prob=None, rgi_buffer=None):
             in_buf = bool((comp & (buf_t == 1)).any().item()) if buf_t is not None else True
             min_iso = C.ICE_MIN_PIXELS if in_buf else C.ICE_MIN_PIXELS_OUTSIDE
             touches_d = bool((comp & dil_deb).any().item())
+            keep_border = preserve_edge and _touches_border(comp)
             if touches_d:
                 contact = ldeb_t[gpu_dilate(comp) & deb_t].unique()
                 contact = contact[contact > 0]
                 deb_total = sum(int((ldeb_t == d).sum().item()) for d in contact) if len(contact) else 0
                 if size + deb_total < C.ICE_MIN_PIXELS:
                     debris_to_remove.update(int(d) for d in contact.cpu().tolist())
-                elif in_buf or size >= C.ICE_MIN_PIXELS_OUTSIDE:
+                elif keep_border or in_buf or size >= C.ICE_MIN_PIXELS_OUTSIDE:
                     keep_ice.append(idx)
                 else:
                     debris_to_remove.update(int(d) for d in contact.cpu().tolist())
-            elif size >= min_iso:
+            elif keep_border or size >= min_iso:
                 keep_ice.append(idx)
 
     valid_ice = torch.isin(lice_t, torch.tensor(keep_ice, dtype=torch.int32, device=device)) if keep_ice else torch.zeros_like(ice_t)
@@ -198,7 +214,8 @@ def remove_isolated(pred_array, device, final_prob=None, rgi_buffer=None):
             if idx in debris_to_remove:
                 continue
             comp = ldeb_t == idx
-            if bool((comp & dil_ice).any().item()):
+            keep_border = preserve_edge and _touches_border(comp)
+            if keep_border or bool((comp & dil_ice).any().item()):
                 keep_deb.append(idx)
             elif prob_t is not None and float(prob_t[2][comp].mean().item()) > C.RGI_CONF_THRESH_OUTSIDE:
                 keep_deb.append(idx)
@@ -217,7 +234,13 @@ def remove_isolated(pred_array, device, final_prob=None, rgi_buffer=None):
         lab_t = torch.from_numpy(labeled_all).to(device)
         fg_t = torch.from_numpy(fg).to(device)
         sizes = torch.bincount(lab_t[fg_t].flatten(), minlength=num_all + 1)
-        keep = [i for i in range(1, num_all + 1) if int(sizes[i].item()) >= C.ICE_MIN_PIXELS]
+        keep = []
+        for i in range(1, num_all + 1):
+            comp = lab_t == i
+            if preserve_edge and _touches_border(comp):
+                keep.append(i)
+            elif int(sizes[i].item()) >= C.ICE_MIN_PIXELS:
+                keep.append(i)
         if keep:
             result[~torch.isin(lab_t, torch.tensor(keep, dtype=torch.int32, device=device))] = 0
         else:
@@ -288,7 +311,7 @@ def apply_rgi_constraint(pred, final_prob, buf_raster, device):
 
 
 # ---------- S7: 最终全局清理 ----------
-def final_cleanup(pred, device, min_pixels=None):
+def final_cleanup(pred, device, min_pixels=None, preserve_edge=False):
     min_pixels = min_pixels or C.ICE_MIN_PIXELS
     fg = pred > 0
     labeled, num = label_gpu(fg, device)
@@ -298,7 +321,14 @@ def final_cleanup(pred, device, min_pixels=None):
     fg_t = torch.from_numpy(fg).to(device)
     lab_t = torch.from_numpy(labeled).to(device)
     sizes = torch.bincount(lab_t[fg_t].flatten(), minlength=num + 1)
-    keep = torch.where(sizes[1:] >= min_pixels)[0] + 1
+    keep = []
+    for idx in range(1, num + 1):
+        comp = lab_t == idx
+        if preserve_edge and _touches_border(comp):
+            keep.append(idx)
+        elif int(sizes[idx].item()) >= min_pixels:
+            keep.append(idx)
+    keep = torch.tensor(keep, dtype=torch.int64, device=device)
     if len(keep) > 0:
         pred_t[fg_t & ~torch.isin(lab_t, keep)] = 0
     else:
@@ -308,7 +338,8 @@ def final_cleanup(pred, device, min_pixels=None):
     return pred_t.cpu().numpy()
 
 
-def run_postprocess(pred, final_prob, slope, dem, device, rgi_shp=None, profile=None, verbose=False):
+def run_postprocess(pred, final_prob, slope, dem, device, rgi_shp=None,
+                    profile=None, verbose=False, preserve_edge=False):
     """完整 8 阶段后处理。rgi_shp=None 时跳过 RGI 相关步骤。"""
     log = []
 
@@ -345,12 +376,14 @@ def run_postprocess(pred, final_prob, slope, dem, device, rgi_shp=None, profile=
 
     # S2 连通域逻辑过滤
     say("S2 连通域逻辑过滤")
-    pred = remove_isolated(pred, device, final_prob=final_prob, rgi_buffer=buf)
+    pred = remove_isolated(pred, device, final_prob=final_prob, rgi_buffer=buf,
+                           preserve_edge=preserve_edge)
 
     # S3 表碛坡度/高程过滤 + 二次连通域
     say("S3 表碛坡度/高程过滤 + 二次连通域")
     pred = filter_debris_by_slope_elevation(pred, slope, dem)
-    pred = remove_isolated(pred, device, final_prob=final_prob, rgi_buffer=buf)
+    pred = remove_isolated(pred, device, final_prob=final_prob, rgi_buffer=buf,
+                           preserve_edge=preserve_edge)
 
     # S4 间隙填补
     say("S4 间隙填补")
@@ -361,11 +394,12 @@ def run_postprocess(pred, final_prob, slope, dem, device, rgi_shp=None, profile=
         say("S5 RGI 软约束")
         pred = apply_rgi_constraint(pred, final_prob, buf, device)
         say("S6 软约束后碎片清理")
-        pred = remove_isolated(pred, device, final_prob=final_prob, rgi_buffer=buf)
+        pred = remove_isolated(pred, device, final_prob=final_prob, rgi_buffer=buf,
+                               preserve_edge=preserve_edge)
     else:
         say("S5/S6 跳过（未提供 RGI shp）")
 
     # S7 最终全局清理
     say("S7 最终全局清理")
-    pred = final_cleanup(pred, device)
+    pred = final_cleanup(pred, device, preserve_edge=preserve_edge)
     return pred, log

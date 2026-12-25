@@ -151,6 +151,12 @@ def region_search(q: str = "", limit: int = 20):
     return {"query": q, "results": regions.search(q, _clamp_limit(limit, default=20))}
 
 
+@app.get("/api/regions/children")
+def region_children(parent: int = 100000):
+    from . import regions
+    return {"parent": parent, "results": regions.children(parent)}
+
+
 @app.get("/api/regions/{adcode}/boundary")
 def region_boundary(adcode: int):
     from . import regions
@@ -205,6 +211,7 @@ def gee_search(payload: dict):
             end=payload.get("end"),
             cloud_max=payload.get("cloud_max"),
             limit=payload.get("limit"),
+            date_ranges=payload.get("date_ranges"),
         )
     except Exception as e:
         raise HTTPException(400, f"GEE 查询失败: {type(e).__name__}: {e}")
@@ -225,10 +232,14 @@ def gee_pipeline(payload: dict):
     params = {
         "adcode": payload.get("adcode"),
         "bbox": payload.get("bbox"),
+        "polygon": payload.get("polygon"),
         "year": payload.get("year"),
+        "year_end": payload.get("year_end"),
         "allow_neighbor": payload.get("allow_neighbor", True),
         "day_range": payload.get("day_range"),
+        "date_ranges": payload.get("date_ranges"),
         "cloud_steps": payload.get("cloud_steps"),
+        "image_ids": payload.get("image_ids"),
         "auto_rgi": payload.get("auto_rgi", True),
         "apply_post": payload.get("apply_post", True),
         "label": payload.get("label"),
@@ -525,8 +536,11 @@ def create_task(payload: dict):
         "apply_post": payload.get("apply_post", True),
         # GEE 任务必传：缺失会被静默回落到"当前年"，导致年份与用户选择不符
         "year": payload.get("year"),
+        "year_end": payload.get("year_end"),
         "allow_neighbor": payload.get("allow_neighbor", True),
         "day_range": payload.get("day_range"),
+        "date_ranges": payload.get("date_ranges"),
+        "image_ids": payload.get("image_ids"),
         "cloud_steps": payload.get("cloud_steps"),
     }
     tid = db.create_task(name, aoi_id=payload.get("aoi_id"), imagery_id=imagery_id,
@@ -583,6 +597,26 @@ def task_result(tid: int):
         raise HTTPException(404, "该任务尚无成果")
     out = _public(r)
     out["stats"] = db.get_stats(r["id"])
+    out["bounds"] = _bounds_4326(r["class_tif"]) if r.get("class_tif") else None
+    t = db.get_task(tid)
+    if t:
+        try:
+            params = json.loads(t.get("params_json") or "{}")
+        except Exception:
+            params = {}
+        requested = params.get("bbox")
+        polygon = params.get("polygon")
+        if not requested and polygon:
+            try:
+                from shapely.geometry import shape as _shape
+                requested = list(_shape(polygon).bounds)
+            except Exception:
+                requested = None
+        out["requested_bounds"] = requested
+    out["output_shape"] = None
+    if r.get("class_tif") and Path(r["class_tif"]).exists():
+        with rasterio.open(r["class_tif"]) as src:
+            out["output_shape"] = [src.height, src.width]
     return out
 
 
@@ -594,6 +628,114 @@ def result_stats(rid: int):
     if meta:
         st["meta"] = meta
     return st
+
+
+def _analysis_context(rid: int):
+    """读取分析图版所需的成果、任务和关联影像，并统一校验路径。"""
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM result WHERE id=?", (rid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "成果不存在")
+    r = dict(row)
+    t = db.get_task(r["task_id"])
+    img = db.get_imagery(t["imagery_id"]) if t and t.get("imagery_id") else None
+    if not r.get("class_tif") or not Path(r["class_tif"]).exists():
+        raise HTTPException(404, "分类栅格不存在")
+    if not img or not Path(img["path"]).exists():
+        raise HTTPException(404, "关联影像不存在")
+    return r, t, img
+
+
+@app.get("/api/results/{rid}/analysis-summary")
+def result_analysis_summary(rid: int):
+    """专题分析图版的短摘要；全部由真实统计规则生成。"""
+    from .analysis import brief_summary
+
+    stats = db.get_stats(rid)
+    if not stats:
+        raise HTTPException(404, "该成果没有统计指标")
+    zones = result_zonal(rid, "elevation", 0).get("zones", [])
+    out = brief_summary(stats, zones)
+    out["result_id"] = rid
+    return out
+
+
+@app.get("/api/results/{rid}/terrain-overlay.png")
+def result_terrain_overlay(
+    rid: int, kind: str = "elevation", lower: float = -1e9, upper: float = 1e9,
+):
+    """指定高程/坡度区间内的分类覆盖图，供地图与图表联动。"""
+    import math
+    import numpy as np
+    from fastapi.responses import Response
+    from PIL import Image
+    from rasterio.enums import Resampling
+
+    from .analysis import terrain_grid
+
+    if kind not in ("elevation", "slope"):
+        raise HTTPException(400, "kind 只支持 elevation / slope")
+    if not math.isfinite(lower) or not math.isfinite(upper) or lower >= upper:
+        raise HTTPException(400, "lower 必须小于 upper")
+    r, _, img = _analysis_context(rid)
+    with rasterio.open(r["class_tif"]) as src:
+        scale = min(1.0, 1400.0 / max(src.width, src.height))
+        out_h = max(1, int(round(src.height * scale)))
+        out_w = max(1, int(round(src.width * scale)))
+        cls = src.read(
+            1, out_shape=(out_h, out_w), resampling=Resampling.nearest)
+    try:
+        terrain = terrain_grid(
+            r["class_tif"], img["path"], kind, out_shape=(out_h, out_w))
+    except Exception as e:
+        raise HTTPException(500, f"地形覆盖图生成失败: {e}")
+    mask = np.isfinite(terrain) & (terrain >= lower) & (terrain < upper)
+    mask &= (cls == 1) | (cls == 2)
+    rgba = np.zeros((out_h, out_w, 4), dtype=np.uint8)
+    rgba[(cls == 1) & mask] = (56, 189, 248, 225)
+    rgba[(cls == 2) & mask] = (251, 146, 60, 235)
+    from io import BytesIO
+    buf = BytesIO()
+    Image.fromarray(rgba, "RGBA").save(buf, format="PNG", optimize=True)
+    bounds = _bounds_4326(r["class_tif"]) or []
+    return Response(
+        content=buf.getvalue(), media_type="image/png",
+        headers={
+            "Cache-Control": "public, max-age=600",
+            "X-Image-Bounds": ",".join(str(v) for v in bounds),
+        },
+    )
+
+
+@app.get("/api/results/{rid}/terrain-context")
+def result_terrain_context(rid: int):
+    """区域尺度地形上下文；只有面积和起伏达标时才启用坡向图版。"""
+    from .analysis import terrain_context
+
+    r, _, img = _analysis_context(rid)
+    try:
+        out = terrain_context(r["class_tif"], img["path"])
+    except Exception as e:
+        raise HTTPException(500, f"地形尺度分析失败: {e}")
+    out["result_id"] = rid
+    return out
+
+
+@app.get("/api/analysis/series")
+def analysis_series(result_id: int, min_overlap: float = 0.8, max_points: int = 5):
+    """查找并计算同区域多期单成果序列。"""
+    from .analysis import find_result_series
+
+    try:
+        return find_result_series(
+            result_id,
+            min_overlap=max(0.5, min(float(min_overlap), 1.0)),
+            max_points=max(2, min(int(max_points), 8)),
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(500, f"多期分析失败: {e}")
 
 
 # ---------------- 高程/坡度分布密度（逐像元，面积加权） ----------------
@@ -726,11 +868,12 @@ def result_uncertainty_thumb(rid: int):
         r = conn.execute("SELECT * FROM result WHERE id=?", (rid,)).fetchone()
     if not r:
         raise HTTPException(404, "成果不存在")
+    r = dict(r)
     p = UN.prob_path_for(r["task_id"])
     if not p.exists():
         raise HTTPException(400, "该成果没有概率栅格，请先重跑任务")
     try:
-        png = UN.thumb_png(p)
+        png = UN.thumb_png(p, class_tif=r.get("class_tif"))
     except Exception as e:
         raise HTTPException(500, f"熵图渲染失败: {e}")
     return Response(content=png, media_type="image/png",
@@ -742,33 +885,27 @@ def uncertainty_tile(rid: int, z: int, x: int, y: int):
     """不确定性瓦片：蓝=低熵（确定），红=高熵（模型犹豫）。"""
     from io import BytesIO
 
-    import numpy as np
     from fastapi.responses import Response
     from PIL import Image
-    from rasterio.warp import transform_bounds
-    from rasterio.windows import from_bounds
 
     from . import uncertainty as UN
 
     _check_tile_xyz(z, x, y)
     with db.get_conn() as conn:
-        r = conn.execute("SELECT task_id FROM result WHERE id=?", (rid,)).fetchone()
+        r = conn.execute(
+            "SELECT task_id, class_tif FROM result WHERE id=?", (rid,)).fetchone()
     if not r:
         raise HTTPException(404, "成果不存在")
+    r = dict(r)
     p = UN.prob_path_for(r["task_id"])
     if not p.exists():
         raise HTTPException(404, "该成果没有概率栅格")
     w, s, e, n = _tile_bounds_lonlat(z, x, y)
-    with rasterio.open(p) as src:
-        try:
-            b = transform_bounds("EPSG:4326", src.crs, w, s, e, n)
-            win = from_bounds(*b, transform=src.transform)
-            arr = src.read(window=win, out_shape=(3, 256, 256),
-                           boundless=True, fill_value=0).astype(np.float32) / 255.0
-        except Exception as ex:
-            raise HTTPException(500, f"熵瓦片读取失败: {ex}")
-    u = UN.entropy_normalized(arr)
-    rgba = UN._colorize(u)
+    try:
+        rgba = UN.render_u_rgba(
+            p, (w, s, e, n), shape=(256, 256), class_tif=r.get("class_tif"))
+    except Exception as ex:
+        raise HTTPException(500, f"熵瓦片读取失败: {ex}")
     buf = BytesIO()
     Image.fromarray(rgba, "RGBA").save(buf, format="PNG")
     return Response(content=buf.getvalue(), media_type="image/png",
@@ -1019,8 +1156,9 @@ ZONAL_ZONES = {
 def result_zonal(rid: int, kind: str = "elevation", step: int = 0):
     """按高程/坡度分区统计（真实栅格计算，非估算）。
 
-    step>0 时按该步长动态分箱（如 elevation step=100 得 100m 档）。
-    为什么需要：5km 级研究区高程跨度常只有 1–2km，默认 500m 档只剩 2–3 档，
+    高程默认固定按 100m 动态分箱，避免 500m 粗档掩盖区间形态；
+    坡度可按 step 细分（如 5°）。step>0 时按该步长动态分箱。
+    为什么需要：5km 级研究区高程跨度常只有 1–2km，粗档会只剩 2–3 档，
     不足以画出高程—面积曲线（Hypsometry）的形态。
     """
     import numpy as np
@@ -1030,6 +1168,10 @@ def result_zonal(rid: int, kind: str = "elevation", step: int = 0):
 
     if kind not in ZONAL_ZONES:
         raise HTTPException(400, "kind 只支持 elevation / slope")
+    step = int(step or 0)
+    # 高程分带的统一展示/摘要口径：未显式传 step 时也按 100m。
+    if kind == "elevation" and step <= 0:
+        step = 100
     with db.get_conn() as conn:
         row = conn.execute("SELECT * FROM result WHERE id=?", (rid,)).fetchone()
     if not row:

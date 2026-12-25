@@ -24,7 +24,9 @@ TRAIN_DIR = Path(os.environ.get("GLACIER_TRAIN_DIR", r"F:\16Bands\TRAIN"))
 # 8band  = 光学+地形（论文 Table 6: mIoU 0.8927），GEE 只需 S2+DEM，
 #          不需要 Landsat(GLO30 除外)/Sentinel-1/GLCM，导出与计算大幅加速
 # 16band = 全波段（mIoU 0.8986），需 4 个数据源
-MODEL_PROFILE = "8band"
+MODEL_PROFILE = os.environ.get("GLACIER_MODEL_PROFILE", "8band")
+if MODEL_PROFILE not in ("8band", "16band"):
+    raise ValueError("GLACIER_MODEL_PROFILE 只能是 8band 或 16band")
 
 _BAND16 = [
     "B2", "B3", "B4", "B8", "B11", "MSK_SNWPRB", "glcm",
@@ -110,7 +112,7 @@ MORPH_CONF_THRESH = 0.35
 HOLE_MAX_PIXELS = 100
 EDGE_CROP = 32  # 历史语义：滑窗边缘裁剪量。现已不参与裁剪（padding 保证覆盖），
                 # 仅保留供 CROP_MARGIN 注释与旧成果对照
-# 框选区域推理时向外扩的像素数（>= 2*EDGE_CROP，保证用户框内像素滑窗覆盖充分）
+# 方案 B 的预留外扩像素数。当前采用方案 A：直接推理框选范围，不向内裁边。
 CROP_MARGIN = 64
 # 单次解译区域上限。8192×8192 ≈ 80km×80km（10m），16 波段约 4GB，
 # GTX1650 推理约 5–6 分钟、内存约 1.1GB。超出请分块或用行政区分区解译。

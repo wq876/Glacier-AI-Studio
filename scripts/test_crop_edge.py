@@ -56,7 +56,7 @@ def main():
     small = Path(r"F:\16Bands\TS\TS_101.tif")
     r3 = svc.infer(small, auto_rgi=False, progress_cb=None)
     print(f"[用例3] 整幅 513×512 → 输出 {r3['output_shape'][1]}×{r3['output_shape'][0]}"
-          f"（整幅模式保留原有 EC 裁剪，属预期）")
+          f"（整幅模式也完整保留，不裁边）")
 
     out.unlink(missing_ok=True)
     print("\n完成")

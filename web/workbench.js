@@ -13,7 +13,75 @@ const state = {
   polygon: null,     // GeoJSON Polygon（非矩形区域）
   polyPoints: [],
   regionCode: null,
+  regionName: null,
+  pendingRegionCode: null,
 };
+let runBusy = false;
+
+// ---------------- 右侧步骤导航 ----------------
+// 右侧只展示当前步骤属性，底部范围摘要与主操作始终保留。
+let workbenchStep = 'scope';
+const WORKBENCH_STEPS = ['scope', 'imagery', 'run', 'layers'];
+
+function updateStepContext() {
+  const context = $('stepContext');
+  if (!context) return;
+  let text = '先确定影像与范围';
+  if (workbenchStep === 'imagery') {
+    const w = typeof geeTimeWindow === 'function' ? geeTimeWindow() : null;
+    text = w
+      ? `${w.y0 === w.y1 ? w.y0 : `${w.y0}–${w.y1}`} 年 · ${w.months.length ? w.months.join('/') + ' 月' : 'DAY 180–300'}`
+      : '设置卫星影像时相';
+  } else if (workbenchStep === 'run') {
+    const badge = $('taskBadge');
+    text = badge && $('taskCard')?.style.display === 'block'
+      ? `任务${badge.textContent || '进行中'}`
+      : '等待提交解译任务';
+  } else if (workbenchStep === 'layers') {
+    text = '管理底图与分类叠加';
+  } else if (state.current) {
+    text = state.polygon ? '已画多边形'
+      : state.bbox ? '已框选矩形'
+      : (state.current.name || '已选择影像');
+  } else if (state.regionName) {
+    text = `${state.regionName} · 待选影像`;
+  }
+  context.textContent = text;
+  const scoped = !!(state.current || state.bbox || state.polygon || state.regionName);
+  const timed = $('geeList')?.textContent.trim().length > 0;
+  document.querySelectorAll('.side-step-nav button[data-step]').forEach((button) => {
+    const step = button.dataset.step;
+    button.classList.toggle('done', (step === 'scope' && scoped)
+      || (step === 'imagery' && timed)
+      || (step === 'run' && $('statsCard')?.style.display === 'block'));
+  });
+}
+
+function syncRunEmpty() {
+  const empty = $('runEmpty');
+  if (!empty) return;
+  empty.hidden = $('taskCard')?.style.display === 'block'
+    || $('statsCard')?.style.display === 'block'
+    || $('historyBox')?.style.display === 'block';
+}
+
+function setWorkbenchStep(step) {
+  if (!WORKBENCH_STEPS.includes(step)) return;
+  workbenchStep = step;
+  document.querySelectorAll('.side-step-nav button[data-step]').forEach((button) => {
+    const active = button.dataset.step === step;
+    button.classList.toggle('on', active);
+    if (active) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('[data-step-panel]').forEach((panel) => {
+    panel.hidden = panel.dataset.stepPanel !== step;
+  });
+  const scroller = document.querySelector('.side-scroll');
+  if (scroller) scroller.scrollTop = 0;
+  syncRunEmpty();
+  updateStepContext();
+}
 
 // ---------------- 地图 ----------------
 const map = new maplibregl.Map({
@@ -149,6 +217,7 @@ async function loadImagery(selectId) {
     $('imgMeta').textContent = '未选择影像 · 可框选区域获取 GEE 影像，或从上方下拉选择本地影像';
     if (map.getLayer('img-layer')) map.setLayoutProperty('img-layer', 'visibility', 'none');
     if (map.getLayer('cls-layer')) map.setLayoutProperty('cls-layer', 'visibility', 'none');
+    updateSideDock();
   }
 }
 
@@ -161,7 +230,10 @@ function resetSpatialSelection() {
   state.bbox = null;
   state.polygon = null;
   state.regionCode = null;
+  state.regionName = null;
+  state.pendingRegionCode = null;
   state.polyPoints = [];
+  resetRegionHierarchy();
   try { clearRegion(); clearDraw(); } catch (e) {}
   $('bboxInfo').style.display = 'none';
   $('regionPicked').style.display = 'none';
@@ -171,6 +243,34 @@ function resetSpatialSelection() {
   try { $('historyBox').style.display = 'none'; } catch (e) {}
   try { renderPolyPreview(false); } catch (e) {}
   setMode('full');
+  updateSideDock();
+}
+
+// 切换影像时只保留完整落在新影像范围内的框选/多边形。
+// 部分越界不能在界面上假装仍是原选区；后端虽会裁切，但面积与范围会与用户看到的不一致。
+function keepSpatialSelectionIfCovered(meta) {
+  const nb = meta && meta.bounds;           // [minx,miny,maxx,maxy]
+  const sel = state.polygon || state.bbox;
+  if (!nb || !sel) return;
+  const b = state.bbox || [
+    Math.min(...state.polygon.coordinates[0].map(p => p[0])),
+    Math.min(...state.polygon.coordinates[0].map(p => p[1])),
+    Math.max(...state.polygon.coordinates[0].map(p => p[0])),
+    Math.max(...state.polygon.coordinates[0].map(p => p[1])),
+  ];
+  const eps = 1e-9;
+  const contained = b[0] >= nb[0] - eps && b[1] >= nb[1] - eps &&
+                    b[2] <= nb[2] + eps && b[3] <= nb[3] + eps;
+  if (!contained) {
+    resetSpatialSelection();
+    toast('已选区域超出该影像范围，已清除框选，请在影像内重新绘制', true);
+    return;
+  }
+  // 完整位于影像内：保留多边形/框选，同步刷新提示（尺寸依赖影像分辨率）
+  if (!$('bboxInfo')) return;
+  $('bboxInfo').style.display = 'block';
+  try { updateBboxInfo(state.bbox); } catch (e) {}
+  if (state.polygon) renderPolyPreview(true);
 }
 
 async function selectImagery(id) {
@@ -179,7 +279,7 @@ async function selectImagery(id) {
   // 切影像即放弃旧影像的任务展示，并停掉它的轮询（否则旧任务进度会写在新影像上）
   if (state.taskId && state.taskId !== null) stopPoll(state.taskId);
   state.taskId = null;
-  resetSpatialSelection();
+  runBusy = false;
 
   let meta;
   try {
@@ -198,7 +298,10 @@ async function selectImagery(id) {
   }
   if (mySeq !== selectSeq) return;      // 已有更新的切换请求，丢弃本次
   state.current = meta;
+  // 先画区域再选影像：保留仍覆盖的框选/多边形；不重叠才清掉
+  keepSpatialSelectionIfCovered(meta);
   $('btnRun').disabled = false;
+  updateSideDock();
   $('imgMeta').className = 'tiny muted';
   $('imgMeta').innerHTML =
     `影像 ${meta.width}×${meta.height} · 覆盖范围 <span class="mono">`
@@ -254,8 +357,10 @@ async function selectImagery(id) {
   // 若已选行政区，选完影像后重算交集（不重复飞行）
   // 注意：resetSpatialSelection 已清空 regionCode，这里不会再触发；
   // 保留判断以兼容"仅重算交集"的调用路径
-  if (state.regionCode && mySeq === selectSeq) {
-    try { await pickRegion(state.regionCode, true); } catch (e) {}
+  const regionToReapply = state.pendingRegionCode || state.regionCode;
+  if (regionToReapply && mySeq === selectSeq) {
+    state.pendingRegionCode = null;
+    try { await pickRegion(regionToReapply, true); } catch (e) {}
   }
 }
 
@@ -344,7 +449,12 @@ $('btnBboxGee').addEventListener('click', async () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         bbox: bb,
-        year: Number($('geeYear').value) || 2025,
+        polygon: state.polygon || undefined,   // 不规则多边形：后端推理时做 mask
+        year: geeTimeWindow().y0,
+        year_end: geeTimeWindow().y1,
+        months: geeTimeWindow().months,
+        day_range: geeTimeWindow().dayRange,
+        date_ranges: (windowDateRanges(geeTimeWindow()) || {}).placeholder || null,
         allow_neighbor: $('optNeighbor') ? $('optNeighbor').checked : true,
         auto_rgi: true,   // RGI 缓冲约束默认启用（不在界面暴露开关）
         apply_post: true,
@@ -353,6 +463,7 @@ $('btnBboxGee').addEventListener('click', async () => {
     });
     state.taskId = d.task_id;
     btn.textContent = '取图中…';
+    setWorkbenchStep('run');
     toast(`已提交任务 #${d.task_id}，正在从 GEE 下载该范围影像`);
     $('sysDot').className = 'dot busy'; $('sysText').textContent = 'GEE 取图与推理中';
     pollTask(d.task_id);
@@ -367,11 +478,12 @@ $('btnLoadHistory').addEventListener('click', async () => {
   if (!tid) return;
   try {
     const r = await api(`/api/tasks/${tid}/result`);
-    applyResult(r.id, r.stats || {}, r.model_profile);
+    applyResult(r.id, r.stats || {}, r.model_profile, r.bounds);
     $('historyBox').style.display = 'none';
     $('taskCard').style.display = 'block';
     setBadge('succeeded');
     setProgress(1, '完成');
+    setWorkbenchStep('run');
     $('taskMeta').innerHTML = `已加载历史结果 · 任务 #${tid}`;
   } catch (e) {
     toast('加载历史成果失败：' + e.message, true);
@@ -382,7 +494,10 @@ $('btnFull').addEventListener('click', () => {
   state.bbox = null;
   state.polygon = null;
   state.regionCode = null;
+  state.regionName = null;
+  state.pendingRegionCode = null;
   state.polyPoints = [];
+  resetRegionHierarchy();
   clearRegion(); clearDraw();
   $('bboxInfo').style.display = 'none';
   $('regionPicked').style.display = 'none';
@@ -392,13 +507,20 @@ $('btnFull').addEventListener('click', () => {
   try { $('historyBox').style.display = 'none'; } catch (e) {}
   renderPolyPreview(false);
   setMode('full');
+  updateSideDock();
 });
 $('btnDraw').addEventListener('click', () => {
   state.polygon = null;
   state.polyPoints = [];
+  state.regionCode = null;
+  state.regionName = null;
+  state.pendingRegionCode = null;
+  resetRegionHierarchy();
+  clearRegion();
   clearDraw();
   renderPolyPreview(false);
   setMode('rect');
+  updateSideDock();
   toast('在地图上按住拖拽画矩形');
 });
 $('btnPoly').addEventListener('click', () => {
@@ -406,11 +528,15 @@ $('btnPoly').addEventListener('click', () => {
   state.polygon = null;
   state.polyPoints = [];
   state.regionCode = null;
+  state.regionName = null;
+  state.pendingRegionCode = null;
+  resetRegionHierarchy();
   clearRegion();
   clearDraw();
   renderPolyPreview(false);
   updatePolyCount();
   setMode('poly');
+  updateSideDock();
   toast('在地图上依次点击添加顶点，至少 3 个后点「完成」');
 });
 
@@ -524,7 +650,7 @@ $('btnPolyDone').addEventListener('click', () => {
   updateBboxInfo(state.bbox);
   setMode('poly');
   $('btnPoly').classList.add('primary');
-  toast('多边形区域已确定（推理按外接矩形外扩 64px，输出仅保留多边形内）');
+  toast('多边形区域已确定（按框选外接矩形完整推理，输出仅保留多边形内）');
 });
 
 // 多边形模式下点击加点
@@ -590,6 +716,10 @@ map.on('mouseup', (e) => {
 });
 
 // ---------------- 任务 ----------------
+$('btnDockRun').addEventListener('click', () => {
+  if (!$('btnRun').disabled) $('btnRun').click();
+});
+
 $('btnRun').addEventListener('click', async () => {
   if (!state.current) { toast('请先选择影像', true); return; }
   // 提交前拦截超限区域，避免白跑一次长任务
@@ -615,7 +745,9 @@ $('btnRun').addEventListener('click', async () => {
   if (map.getSource('cls')) map.removeSource('cls');
   $('statsCard').style.display = 'none';
 
+  runBusy = true;
   $('btnRun').disabled = true;
+  updateSideDock();
   $('runText').innerHTML = '<span class="spin"></span> 推理中…';
   try {
     const r = await api('/api/tasks', {
@@ -625,6 +757,7 @@ $('btnRun').addEventListener('click', async () => {
     state.taskId = r.task_id;
     $('taskCard').style.display = 'block';
     setBadge('queued');
+    setWorkbenchStep('run');
     pollTask(r.task_id);
   } catch (e) {
     toast('创建任务失败: ' + e.message, true);
@@ -741,11 +874,15 @@ async function onTaskDone(tid) {
       $('btnGeeRun').disabled = false;
       $('geeRunText').textContent = 'GEE 融合并解译';
       await loadImagery(t.imagery_id);
+      const r = await api(`/api/tasks/${tid}/result`);
+      applyResult(r.id, r.stats || {}, r.model_profile, r.bounds);
+      setWorkbenchStep('run');
       resetRunBtn();
       return;
     }
     const r = await api(`/api/tasks/${tid}/result`);
-    applyResult(r.id, r.stats || {}, r.model_profile);
+    applyResult(r.id, r.stats || {}, r.model_profile, r.bounds);
+    setWorkbenchStep('run');
     toast('解译完成，分类结果已叠加');
   } catch (e) {
     toast('获取结果失败: ' + e.message, true);
@@ -754,7 +891,7 @@ async function onTaskDone(tid) {
   }
 }
 
-function applyResult(resultId, s, modelProfile) {
+function applyResult(resultId, s, modelProfile, bounds) {
   state.resultId = resultId;
   $('stGlacier').innerHTML = `${fmt(s.glacier_area_km2)}<span class="u">km²</span>`;
   $('stIce').innerHTML = `${fmt(s.bare_ice_area_km2)}<span class="u">km²</span>`;
@@ -770,6 +907,7 @@ function applyResult(resultId, s, modelProfile) {
     : `面积采用纬度带球面积分；与等积重投影交叉验证差异 ${
         s.rel_diff_pct == null ? '未校验' : s.rel_diff_pct.toFixed(3) + '%'}`;
   $('statsCard').style.display = 'block';
+  syncRunEmpty();
 
   if (map.getLayer('cls-layer')) map.removeLayer('cls-layer');
   if (map.getSource('cls')) map.removeSource('cls');
@@ -782,11 +920,18 @@ function applyResult(resultId, s, modelProfile) {
     id: 'cls-layer', type: 'raster', source: 'cls',
     paint: { 'raster-opacity': parseInt($('opacity').value, 10) / 100 },
   });
+  if (bounds && bounds.length === 4) {
+    map.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]],
+                  { padding: 36, duration: 600, maxZoom: 16 });
+  }
+  $('statNote').textContent += ' · 输出范围与任务框选范围一致';
 }
 
 function resetRunBtn() {
+  runBusy = false;
   $('btnRun').disabled = false;
   $('runText').textContent = '创建解译任务';
+  updateSideDock();
 }
 
 function fmt(v) {
@@ -815,6 +960,90 @@ $('imagerySelect').addEventListener('change', (e) => selectImagery(e.target.valu
 // ---------------- 行政区定位 ----------------
 const LV_NAME = { province: "省级", city: "市级", district: "区县级", unknown: "其他" };
 let regionTimer = null;
+
+function fillRegionSelect(sel, items, placeholder) {
+  sel.innerHTML = `<option value="">${esc(placeholder)}</option>` +
+    items.map(r => `<option value="${r.adcode}">${esc(r.name)}</option>`).join('');
+}
+
+async function loadRegionChildren(parent, sel, placeholder) {
+  fillRegionSelect(sel, [], placeholder);
+  sel.disabled = true;
+  if (!parent) return;
+  try {
+    const d = await api(`/api/regions/children?parent=${parent}`);
+    fillRegionSelect(sel, d.results || [], placeholder);
+    sel.disabled = !(d.results || []).length;
+  } catch (e) {
+    fillRegionSelect(sel, [], '加载失败');
+  }
+}
+
+function resetRegionHierarchy() {
+  const p = $('regionProvince');
+  const c = $('regionCity');
+  const d = $('regionDistrict');
+  if (p) p.value = '';
+  if (c) {
+    fillRegionSelect(c, [], '先选省份');
+    c.disabled = true;
+  }
+  if (d) {
+    fillRegionSelect(d, [], '先选城市');
+    d.disabled = true;
+  }
+}
+
+async function initRegionHierarchy() {
+  const sel = $('regionProvince');
+  sel.disabled = true;
+  try {
+    const d = await api('/api/regions/children?parent=100000');
+    fillRegionSelect(sel, d.results || [], '选择省份');
+    sel.disabled = !(d.results || []).length;
+  } catch (e) {
+    fillRegionSelect(sel, [], '加载失败');
+  }
+}
+
+async function syncRegionHierarchy(adcode) {
+  const code = Number(adcode);
+  if (!code) return;
+  const province = Math.floor(code / 10000) * 10000;
+  const city = Math.floor(code / 100) * 100;
+  const p = $('regionProvince');
+  const c = $('regionCity');
+  const d = $('regionDistrict');
+  p.value = String(province);
+  await loadRegionChildren(province, c, '全市 / 全州');
+  c.value = code === province ? '' : String(city);
+  if (!c.value) {
+    fillRegionSelect(d, [], '区县');
+    d.disabled = true;
+    return;
+  }
+  await loadRegionChildren(city, d, '区县');
+  d.value = code === city ? '' : String(code);
+}
+
+$('regionProvince').addEventListener('change', async (e) => {
+  const code = Number(e.target.value);
+  await loadRegionChildren(code, $('regionCity'), '全市 / 全州');
+  fillRegionSelect($('regionDistrict'), [], '先选城市');
+  $('regionDistrict').disabled = true;
+  if (code) await pickRegion(code);
+});
+
+$('regionCity').addEventListener('change', async (e) => {
+  const code = Number(e.target.value);
+  await loadRegionChildren(code, $('regionDistrict'), '区县');
+  if (code) await pickRegion(code);
+});
+
+$('regionDistrict').addEventListener('change', async (e) => {
+  const code = Number(e.target.value);
+  if (code) await pickRegion(code);
+});
 
 $('regionInput').addEventListener('input', (e) => {
   clearTimeout(regionTimer);
@@ -864,6 +1093,7 @@ async function searchRegion(q) {
 
 async function pickRegion(adcode, skipFly = false) {
   try {
+    syncRegionHierarchy(adcode);
     const fc = await api(`/api/regions/${adcode}/boundary`);
     const feat = fc.features[0];
     const name = feat.properties.name;
@@ -912,6 +1142,8 @@ async function pickRegion(adcode, skipFly = false) {
     if (!state.current) {
       picked.innerHTML = `<span style="color:var(--text-2)">已选 ${name}，请先选择影像以确定可解译范围</span>`;
       state.regionCode = null;
+      state.pendingRegionCode = adcode;
+      updateSideDock();
     } else if (!inter) {
       state.bbox = null;
       state.regionCode = null;
@@ -919,9 +1151,11 @@ async function pickRegion(adcode, skipFly = false) {
         `<span style="color:var(--warn)">该行政区与当前影像<b>无重叠区域</b></span><br>` +
         `<span class="muted" style="line-height:1.55">影像中心可能位于境外或行政区边界外。` +
         `请改用「框选区域」或「整幅影像」解译。</span>`;
+      updateSideDock();
     } else {
       state.bbox = inter;
       state.regionCode = adcode;
+      state.pendingRegionCode = null;
       drawRect(inter);
       const sizeInfo = updateBboxInfo(inter);
       picked.innerHTML =
@@ -966,6 +1200,70 @@ function clampYear(v) {
   return Math.max(2016, Math.min(n, thisYear));
 }
 
+// ---- 时间窗：起止年份 + 月份 ----
+function geeTimeWindow() {
+  const y0 = clampYear($('geeYear').value);
+  let y1 = clampYear($('geeYearEnd') ? $('geeYearEnd').value : y0);
+  if (y1 < y0) y1 = y0;
+  const months = Array.from(document.querySelectorAll('.gee-month:checked'))
+    .map(x => parseInt(x.value, 10)).sort((a, b) => a - b);
+  // 不选月份 → 沿用默认 DAY 180–300（多年时各年均按此窗口）
+  const dayRange = months.length ? null : [180, 300];
+  return { y0, y1, months, dayRange };
+}
+
+function updateGeeCond() {
+  const w = geeTimeWindow();
+  const range = w.y0 === w.y1 ? `${w.y0}` : `${w.y0}–${w.y1}`;
+  const mtxt = w.months.length
+    ? w.months.map(m => `${m}月`).join('/')
+    : 'DAY 180–300（默认）';
+  $('geeCond').textContent = `获取条件：${range} 年 · ${mtxt} · 云量自动逐级放宽`;
+  return w;
+}
+
+// 生成查询用日期段（绝对年份）与后端融合用日期段（YYYY 占位，便于邻年补充复用）。
+// 连续月份合并成一段，不连续月份各成一段。
+function windowDateRanges(w) {
+  if (!w.months.length) return null;   // null = 后端走默认 day_range 180-300
+  const ms = [...w.months].sort((a, b) => a - b);
+  const groups = [];
+  let cur = [ms[0]];
+  for (let i = 1; i < ms.length; i++) {
+    if (ms[i] === ms[i - 1] + 1) cur.push(ms[i]);
+    else { groups.push(cur); cur = [ms[i]]; }
+  }
+  groups.push(cur);
+  const pad = m => String(m).padStart(2, '0');
+  const lastDay = m => ({ 1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30,
+                          7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31 }[m]);
+  // 查询用绝对段必须按年拆分；跨年合并会把中间的全年月份一起查出来。
+  const abs = [];
+  for (let y = w.y0; y <= w.y1; y++) {
+    groups.forEach(g => {
+      abs.push([
+        `${y}-${pad(g[0])}-01`,
+        `${y}-${pad(g[g.length-1])}-${lastDay(g[g.length-1])}`,
+      ]);
+    });
+  }
+  // 占位版本供后端按实际候选年份（含邻年）逐个扩展
+  const ph = groups.map(g => [`YYYY-${pad(g[0])}-01`, `YYYY-${pad(g[g.length-1])}-${lastDay(g[g.length-1])}`]);
+  return { query: abs, placeholder: ph };
+}
+
+// 兼容旧调用：返回查询用的 [start,end]（多段时用首段起、末段止覆盖）
+function windowDateRange(w) {
+  const segs = windowDateRanges(w);
+  if (!segs) return [`${w.y0}-01-01`, `${w.y1}-12-31`];
+  return [segs.query[0][0], segs.query[segs.query.length - 1][1]];
+}
+
+document.addEventListener('change', (e) => {
+  if (e.target && (e.target.id === 'geeYear' || e.target.id === 'geeYearEnd'
+                   || e.target.classList.contains('gee-month'))) updateGeeCond();
+});
+
 function regionSizeInfo(bbox) {
   if (!state.current || !state.current.res) return null;
   const res = state.current.res;
@@ -982,13 +1280,72 @@ function regionSizeInfo(bbox) {
   };
 }
 
+// 框选面积（km²）：按纬度带球面积分，与平台面积口径一致。
+// 矩形用条带公式；多边形用平面 shoelace × 该纬度 1°经度的米数近似（小范围误差可忽略）。
+function selectionAreaKm2() {
+  const R = 6371008.8, RAD = Math.PI / 180;
+  if (state.polygon && state.polygon.coordinates && state.polygon.coordinates[0].length >= 4) {
+    const ring = state.polygon.coordinates[0];
+    let s = 0;
+    for (let i = 0; i < ring.length - 1; i++) {
+      s += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+    }
+    const meanLat = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+    const degX = 111320 * Math.cos(meanLat * RAD);
+    const degY = 110540;
+    return Math.abs(s / 2) * degX * degY / 1e6;
+  }
+  const b = state.bbox || (state.current && state.current.bounds);
+  if (!b) return null;
+  const A = (lat) => 2 * Math.PI * R * R * Math.abs(Math.sin(lat * RAD));
+  return (A(b[3]) - A(b[1])) * (b[2] - b[0]) / 360 / 1e6;
+}
+
+function fmtAreaText() {
+  const a = selectionAreaKm2();
+  if (a == null) return '';
+  const txt = a >= 10000 ? Math.round(a).toLocaleString('zh-CN')
+            : a >= 100 ? a.toFixed(1).toLocaleString('zh-CN')
+            : a.toFixed(3);
+  return `<br><span style="color:var(--ice,#38bdf8)">框选面积约 ${txt} km²`
+       + `${state.polygon ? '（多边形，近似）' : '（外接矩形）'}</span>`;
+}
+
+function updateSideDock() {
+  const summary = $('dockSummary');
+  const btn = $('btnDockRun');
+  if (!summary || !btn) return;
+  let label = '未选择影像或区域';
+  if (state.regionName) {
+    label = state.regionName;
+    if (!state.current) label += ' · 请选择影像';
+    else if (!state.bbox) label += ' · 与当前影像无重叠';
+  }
+  else if (state.polygon) label = '自定义多边形';
+  else if (state.bbox) label = '自定义矩形';
+  else if (state.current) label = `整幅影像 · ${state.current.name || '当前影像'}`;
+  const area = selectionAreaKm2();
+  if (area != null) {
+    const txt = area >= 10000 ? Math.round(area).toLocaleString('zh-CN')
+              : area >= 100 ? area.toFixed(1)
+              : area.toFixed(3);
+    label += ` · ${txt} km²`;
+  }
+  summary.textContent = label;
+  summary.title = label;
+  btn.disabled = !state.current || runBusy || state.drawing;
+  btn.title = btn.disabled ? '请先选择影像并设定有效范围' : '创建当前解译任务';
+  updateStepContext();
+}
+
 function updateBboxInfo(bbox) {
   const gbtn = document.getElementById('btnBboxGee');
   if (gbtn) { gbtn.disabled = false; gbtn.textContent = '获取该区域影像并解译'; }
   $('bboxInfo').style.display = 'block';
   const info = regionSizeInfo(bbox);
-  $('bboxText').innerHTML = bbox.map((v) => v.toFixed(4)).join(', ')
+  $('bboxText').innerHTML = bbox.map((v) => v.toFixed(4)).join(', ') + fmtAreaText()
     + (info ? `<br><span style="color:${info.over ? 'var(--err)' : 'var(--text-2)'}">${info.text}</span>` : '');
+  updateSideDock();
   return info;
 }
 
@@ -1036,12 +1393,21 @@ async function refreshGeeStatus() {
 }
 
 $('btnGeeRun').addEventListener('click', async () => {
+  const w = geeTimeWindow();
   const payload = {
-    year: clampYear($('geeYear').value),
+    year: w.y0,
+    year_end: w.y1,
+    months: w.months,
+    day_range: w.dayRange,       // 不选月份时明确传 [180,300]
+    date_ranges: (windowDateRanges(w) || {}).placeholder || null,
     allow_neighbor: $('optNeighbor').checked,
     auto_rgi: true,
-    apply_post: true,   // 8 阶段后处理默认启用
+    apply_post: true,            // 8 阶段后处理默认启用
   };
+  // 用户在列表中勾选了影像 → 只融合这几景（多景取中位数）
+  const picked = Array.from(document.querySelectorAll('.gee-pick:checked'))
+    .map(x => x.value).filter(Boolean);
+  if (picked.length) payload.image_ids = picked;
   let label = '';
   if (state.polygon) {
     const xs = state.polygon.coordinates[0].map((p) => p[0]);
@@ -1082,6 +1448,7 @@ $('btnGeeRun').addEventListener('click', async () => {
     $('taskCard').style.display = 'block';
     setBadge('queued');
     setProgress(0.02, 'GEE 融合排队中');
+    setWorkbenchStep('run');
     toast('GEE 任务已提交：融合+下载约 1–3 分钟（区域内影像越多越久），随后自动推理');
     pollTask(r.task_id);
   } catch (e) {
@@ -1092,11 +1459,14 @@ $('btnGeeRun').addEventListener('click', async () => {
 });
 
 $('btnGeeSearch').addEventListener('click', async () => {
-  const _y = clampYear($('geeYear').value);
+  const w = geeTimeWindow();
+  const [start, end] = windowDateRange(w);
+  state.geeItems = [];
+  $('geeSelNote').textContent = '';
   const payload = {
-    start: `${_y}-01-01`,
-    end: `${_y}-12-31`,
+    start, end,
     cloud_max: 30,
+    date_ranges: (windowDateRanges(w) || {}).query || null,
   };
   if (state.regionCode) payload.adcode = state.regionCode;
   else if (state.bbox) payload.bbox = state.bbox;
@@ -1115,19 +1485,31 @@ $('btnGeeSearch').addEventListener('click', async () => {
     if (!r.total) {
       $('geeList').innerHTML = `<span style="color:var(--warn)">${r.note || '该时段无可用影像'}</span>`;
     } else {
-      const rows = r.items.map((it) => {
+      state.geeItems = r.items || [];
+      const rows = r.items.map((it, i) => {
         const d = it.time_start ? new Date(it.time_start).toISOString().slice(0, 10) : (it.date || '');
         const c = it.cloud != null ? it.cloud.toFixed(1) + '%' : '—';
-        return `<div class="gee-item" style="padding:6px 0;border-bottom:1px dashed rgba(255,255,255,.06)">
-          <div style="display:flex;justify-content:space-between">
-            <span class="mono">${d}</span><span class="mono" style="color:var(--ok)">${c}</span>
-          </div>
-          <div style="font-size:10px;color:var(--text-3)">${it.mgrs_tile || ''} ${it.spacecraft || ''}</div>
-        </div>`;
+        const key = it.system_index || it.id || String(i);
+        const badBaseline = String(it.baseline || '').trim() === '05.00';
+        return `<label class="gee-item" style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,.06);cursor:${badBaseline ? 'not-allowed' : 'pointer'};opacity:${badBaseline ? '.55' : '1'}">
+          <input type="checkbox" class="gee-pick" value="${esc(key)}" data-i="${i}" style="margin-top:2px" ${badBaseline ? 'disabled' : ''}>
+          <span style="flex:1">
+            <span style="display:flex;justify-content:space-between">
+              <span class="mono">${d}</span><span class="mono" style="color:var(--ok)">${c}</span>
+            </span>
+            <span style="font-size:11px;color:${badBaseline ? 'var(--err)' : 'var(--text-3)'}">${badBaseline ? '处理基线 05.00 与训练域不兼容，已禁用' : `${esc(it.mgrs_tile || '')} ${esc(it.spacecraft || '')}`}</span>
+          </span>
+        </label>`;
       }).join('');
       $('geeList').innerHTML =
-        `<div class="muted" style="margin-bottom:6px">共 ${r.total} 景，显示云量最低的 ${r.returned} 景</div>` + rows +
-        `<div style="margin-top:8px;color:var(--text-3)">下一步将支持：选一期 → 导出 16 波段融合影像 → 自动推理</div>`;
+        `<div class="muted" style="margin-bottom:6px">共 ${r.total} 景，显示云量最低的 ${r.returned} 景 · 勾选后只融合选中的影像</div>` + rows;
+      // 勾选变化 → 更新提示（不选则自动策略）
+      document.querySelectorAll('.gee-pick').forEach(cb => cb.addEventListener('change', () => {
+        const n = document.querySelectorAll('.gee-pick:checked').length;
+        $('geeSelNote').textContent = n
+          ? `已选 ${n} 景：将按选中的影像做中位数融合（勾选优先于自动筛选）`
+          : '未勾选：按年份 + 云量梯度自动选最优影像';
+      }));
     }
   } catch (e) {
     $('geeList').innerHTML = `<span style="color:var(--err)">${esc(e.message)}</span>`;
@@ -1149,6 +1531,15 @@ async function loadModelInfo() {
 }
 
 setMode('full');
+initRegionHierarchy();
+updateSideDock();
 loadModelInfo();
 loadImagery();
 refreshGeeStatus();
+
+document.querySelector('.side-step-nav')?.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-step]');
+  if (button) setWorkbenchStep(button.dataset.step);
+});
+$('stepToImagery')?.addEventListener('click', () => setWorkbenchStep('imagery'));
+setWorkbenchStep('scope');

@@ -3,28 +3,55 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="text-scale" content="scale">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>成果中心 · Glacier AI Studio</title>
-<link rel="stylesheet" href="/app.css?v=45">
-<script src="/common.js?v=45"></script>
+<link rel="stylesheet" href="/app.css?v=69">
+<script src="/common.js?v=62"></script>
 <style>
   body { overflow: auto; }
-  .page { max-width: 1400px; margin: 0 auto; padding: 18px 22px 40px; }
-  .hd { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-  .hd h1 { font-size: 16px; font-weight: 650; margin: 0; }
-  .hd .sub { font-size: 11.5px; color: var(--text-2); }
+  .page { max-width: 1460px; margin: 0 auto; padding: 24px 28px 48px; }
+  .hd { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; min-height: 62px; }
+  .hd h1 { font-size: clamp(1.72rem, 1.45rem + .5vw, 1.95rem); line-height: 1.15; font-weight: 700; margin: 0; letter-spacing: 0; }
+  .hd .sub { font-size: .86rem; color: var(--text-2); padding-bottom: 2px; }
   .hd .ops { margin-left: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  thead th { text-align: left; font-weight: 500; color: var(--text-2); font-size: 11px;
-             padding: 9px 10px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
-  tbody td { padding: 10px; border-bottom: 1px solid rgba(148,163,184,0.08); vertical-align: middle; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  thead th { text-align: left; font-weight: 600; color: var(--text-2); font-size: .8rem;
+             padding: 11px 12px; border-bottom: 1px solid var(--line-strong); white-space: nowrap;
+             background: rgba(10, 17, 27, .36); }
+  tbody td { padding: 12px; border-bottom: 1px solid rgba(148,163,184,0.09); vertical-align: middle; }
+  tbody td:nth-child(7), thead th:nth-child(7) { min-width: 156px; white-space: nowrap; }
+  tbody tr:nth-child(even) { background: rgba(255,255,255,.012); }
   tbody tr:hover { background: rgba(56,189,248,0.04); }
   .mono { font-family: var(--mono); }
-  .tag { font-size: 10px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line);
+  .tag { font-size: .75rem; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line);
          color: var(--text-2); }
   .v-ice { color: var(--ice); }
   .v-deb { color: var(--debris); }
   .empty { text-align: center; padding: 60px 0; color: var(--text-3); font-size: 13px; }
+  tbody td:last-child { min-width: 176px; }
+  .row-actions { display: flex; align-items: center; gap: 8px; }
+  .row-actions .primary-action {
+    color: #e9fbff; border-color: rgba(88,201,237,.42);
+    background: rgba(88,201,237,.13);
+  }
+  .export-menu { position: relative; }
+  .export-menu summary {
+    list-style: none; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .export-menu summary::-webkit-details-marker { display: none; }
+  .export-menu summary::after { content: "⌄"; color: var(--text-3); font-size: 11px; }
+  .export-pop {
+    position: absolute; z-index: 8; right: 0; top: calc(100% + 6px);
+    min-width: 128px; padding: 5px; display: grid; gap: 3px;
+    background: #101a27; border: 1px solid var(--line-strong); border-radius: 7px;
+    box-shadow: 0 12px 34px rgba(0,0,0,.38);
+  }
+  .export-pop a {
+    color: var(--text-2); text-decoration: none; font-size: .84rem;
+    padding: 7px 9px; border-radius: 5px;
+  }
+  .export-pop a:hover { color: var(--text); background: rgba(88,201,237,.09); }
 </style>
 </head>
 <body>
@@ -34,8 +61,8 @@
     <div><div class="t">Glacier AI Studio</div><div class="s">冰川表碛智能解译平台</div></div>
   </div>
   <nav class="mainnav">
-    <a href="/dashboard.html">总览</a>
     <a href="/workbench.html">智能解译</a>
+    <a href="/dashboard.html">分析总览</a>
     <a href="/analysis.html">专题分析</a>
     <a href="/check.html">精度核验</a>
     <a href="/tasks.html">任务中心</a>
@@ -49,10 +76,13 @@
   <div class="hd">
     <h1>成果中心</h1>
     <span class="sub" id="countText"></span>
-    <div class="ops"><button class="btn-xs" id="refresh">刷新</button></div>
+    <div class="page-toolbar">
+      <a class="btn-xs" href="/dashboard.html">分析总览</a>
+      <button class="btn-xs" id="refresh">刷新</button>
+    </div>
   </div>
 
-  <div class="card" style="padding:0;overflow:hidden">
+  <div class="card" style="padding:0;overflow:visible">
     <table>
       <thead>
         <tr>
@@ -72,8 +102,26 @@
   </div>
 </div>
 
+<div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+<aside class="resource-drawer" id="resourceDrawer" role="dialog" aria-modal="true"
+       aria-labelledby="drawerTitle" aria-hidden="true" hidden>
+  <div class="drawer-head">
+    <div>
+      <div class="drawer-eyebrow" id="drawerEyebrow">成果属性</div>
+      <h2 id="drawerTitle">成果详情</h2>
+      <div class="drawer-subtitle" id="drawerSubtitle"></div>
+    </div>
+    <button class="drawer-close" id="drawerClose" type="button" aria-label="关闭详情">×</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+  <div class="drawer-foot" id="drawerFoot"></div>
+</aside>
+
 <script>
 const $ = (id) => document.getElementById(id);
+let RESULT_ROWS = [];
+let RESULT_STATS = new Map();
+let drawerTrigger = null;
 
 async function api(path) {
   const r = await fetch(path);
@@ -119,17 +167,25 @@ function row(r, s) {
   return `<tr>
     <td class="mono">#${r.id}</td>
     <td>${esc(r.task_name) || ('任务#' + r.task_id)} <span class="tag">${esc(r.task_type || 'local')}</span></td>
-    <td class="mono" style="font-weight:600${isChange ? ';font-size:11px;white-space:nowrap' : ''}" ${tip}>${cGlac} <span style="font-size:10px;color:var(--text-2)">km²</span></td>
+    <td class="mono" style="font-weight:600${isChange ? ';font-size:.8rem;white-space:nowrap' : ''}" ${tip}>${cGlac} <span style="font-size:.75rem;color:var(--text-2)">km²</span></td>
     <td class="mono v-ice" ${tip}>${cIce}</td>
     <td class="mono v-deb" ${tip}>${cDeb}</td>
     <td class="mono">${cRatio}</td>
-    <td class="mono" style="font-size:11px;color:var(--text-2)">${fmtTime(r.created_at)}</td>
+    <td class="mono" style="font-size:.8rem;color:var(--text-2)">${fmtTime(r.created_at)}</td>
     <td>
-      <a class="btn-xs" href="/analysis.html?rid=${r.id}">分析</a>
-      <a class="btn-xs" href="/api/results/${r.id}/download?type=tif">GeoTIFF</a>
-      <a class="btn-xs" href="/api/results/${r.id}/download?type=csv">CSV</a>
-      <a class="btn-xs" href="/api/results/${r.id}/download?type=geojson">GeoJSON</a>
-      <a class="btn-xs" href="/api/results/${r.id}/report.pdf">报告</a>
+      <div class="row-actions">
+        <a class="btn-xs primary-action" href="/analysis.html?rid=${r.id}">分析</a>
+        <button class="btn-xs" type="button" data-result-detail="${r.id}">详情</button>
+        <details class="export-menu">
+          <summary class="btn-xs">导出</summary>
+          <div class="export-pop">
+            <a href="/api/results/${r.id}/download?type=tif">GeoTIFF</a>
+            <a href="/api/results/${r.id}/download?type=csv">CSV</a>
+            <a href="/api/results/${r.id}/download?type=geojson">GeoJSON</a>
+            <a href="/api/results/${r.id}/report.pdf">PDF 报告</a>
+          </div>
+        </details>
+      </div>
     </td>
   </tr>`;
 }
@@ -147,7 +203,12 @@ async function load() {
     // 并发取统计（数量少，直接逐条查）
     const stats = await Promise.all(list.map((r) =>
       api(`/api/results/${r.id}/stats`).catch(() => null)));
+    RESULT_ROWS = list;
+    RESULT_STATS = new Map(list.map((r, i) => [Number(r.id), stats[i]]));
     $('rows').innerHTML = list.map((r, i) => row(r, stats[i])).join('');
+    $('rows').querySelectorAll('[data-result-detail]').forEach((button) => {
+      button.onclick = () => openResultDrawer(Number(button.dataset.resultDetail), button);
+    });
     $('countText').textContent = `共 ${list.length} 条成果`;
     $('empty').style.display = 'none';
   } catch (e) {
@@ -156,7 +217,77 @@ async function load() {
   }
 }
 
+function closeDrawer() {
+  $('resourceDrawer').hidden = true;
+  $('resourceDrawer').setAttribute('aria-hidden', 'true');
+  $('drawerBackdrop').hidden = true;
+  if (drawerTrigger) drawerTrigger.focus();
+  drawerTrigger = null;
+}
+
+function drawerRow(label, value, mono = false) {
+  return `<div class="drawer-kv"><span>${esc(label)}</span>` +
+    `<b class="${mono ? 'mono' : ''}">${value ?? '—'}</b></div>`;
+}
+
+async function openResultDrawer(id, trigger) {
+  const record = RESULT_ROWS.find((item) => Number(item.id) === Number(id));
+  if (!record) return;
+  drawerTrigger = trigger || null;
+  $('resourceDrawer').hidden = false;
+  $('resourceDrawer').setAttribute('aria-hidden', 'false');
+  $('drawerBackdrop').hidden = false;
+  $('drawerEyebrow').textContent = '成果属性';
+  $('drawerTitle').textContent = `成果 #${record.id}`;
+  $('drawerSubtitle').textContent = record.task_name || `来源任务 #${record.task_id}`;
+  $('drawerBody').innerHTML = '<div class="drawer-note">正在读取成果元数据…</div>';
+  $('drawerFoot').innerHTML = '';
+  $('drawerClose').focus();
+  try {
+    const meta = await api(`/api/results/${record.id}/meta`).catch(() => null);
+    const stats = RESULT_STATS.get(Number(record.id)) || {};
+    const model = meta?.model || {};
+    const quality = meta?.quality || {};
+    const ratio = stats.debris_ratio == null
+      ? '—' : `${(Number(stats.debris_ratio) * 100).toFixed(2)}%`;
+    $('drawerBody').innerHTML = `
+      <section class="drawer-section">
+        <h3>分类面积</h3>
+        ${drawerRow('冰川总面积', `${num(stats.glacier_area_km2, 3)} km²`, true)}
+        ${drawerRow('裸冰面积', `${num(stats.bare_ice_area_km2, 3)} km²`, true)}
+        ${drawerRow('表碛面积', `${num(stats.debris_area_km2, 3)} km²`, true)}
+        ${drawerRow('表碛覆盖率', ratio, true)}
+      </section>
+      <section class="drawer-section">
+        <h3>模型与质量</h3>
+        ${drawerRow('模型', esc(`${model.name || '未记录'} · ${model.profile || record.model_profile || '—'}`))}
+        ${drawerRow('mIoU', esc(String(model.mIoU ?? '—')), true)}
+        ${drawerRow('质量结论', esc(quality.verdict || '未记录'))}
+        ${drawerRow('面积口径', esc(meta?.area_method || '未记录'))}
+        ${model.weight_sha256 ? drawerRow('权重 SHA256', esc(String(model.weight_sha256).slice(0, 20) + '…'), true) : ''}
+      </section>
+      <section class="drawer-section">
+        <h3>来源与时间</h3>
+        ${drawerRow('来源任务', `#${record.task_id}`, true)}
+        ${drawerRow('任务类型', esc(record.task_type || 'local'))}
+        ${drawerRow('创建时间', esc(fmtTime(record.created_at)), true)}
+      </section>
+      <div class="drawer-note">面积与质量指标来自当前成果统计和元数据；模型未记录时不会用默认值替代。</div>`;
+    $('drawerFoot').innerHTML = `
+      <a class="btn-xs primary-action" href="/analysis.html?rid=${record.id}">进入专题分析</a>
+      <a class="btn-xs" href="/api/results/${record.id}/report.pdf" target="_blank">PDF 报告</a>`;
+  } catch (error) {
+    $('drawerBody').innerHTML =
+      `<div class="drawer-note drawer-error">读取详情失败：${esc(error.message)}</div>`;
+  }
+}
+
 $('refresh').onclick = load;
+$('drawerClose').onclick = closeDrawer;
+$('drawerBackdrop').onclick = closeDrawer;
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('resourceDrawer').hidden) closeDrawer();
+});
 load();
 </script>
 </body>

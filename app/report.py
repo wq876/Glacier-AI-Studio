@@ -364,7 +364,9 @@ def _page_uncertainty(d):
         from io import BytesIO
 
         from PIL import Image
-        img = Image.open(BytesIO(UN.thumb_png(p))).convert("RGB")
+        img = Image.open(
+            BytesIO(UN.thumb_png(p, class_tif=d.get("class_tif")))
+        ).convert("RGB")
         ax1.imshow(img)
     except Exception:
         pass

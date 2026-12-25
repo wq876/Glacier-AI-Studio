@@ -143,7 +143,7 @@ def _geom(aoi):
     raise ValueError("需要 adcode、bbox 或 geojson")
 
 
-def search_s2(aoi, start, end, cloud_max=None, limit=None):
+def search_s2(aoi, start, end, cloud_max=None, limit=None, date_ranges=None):
     """查询 Sentinel-2 L2A 可用影像（只读，不导出）。返回真实元数据列表。"""
     ok, msg = init_ee()
     if not ok:
@@ -157,10 +157,14 @@ def search_s2(aoi, start, end, cloud_max=None, limit=None):
     collection = dflt.get("collection", "COPERNICUS/S2_SR_HARMONIZED")
 
     geom = _geom(aoi)
-    col = (ee.ImageCollection(collection)
-           .filterBounds(geom)
-           .filterDate(start, end)
-           .filter(ee.Filter.lte("CLOUDY_PIXEL_PERCENTAGE", float(cloud_max))))
+    col = ee.ImageCollection(collection).filterBounds(geom)
+    if date_ranges:
+        # 多个不连续日期段（如 6-8 月）：OR 合并，避免连续范围混入其它月份
+        parts = [ee.Filter.date(s, e) for s, e in date_ranges]
+        col = col.filter(ee.Filter.Or(*parts))
+    else:
+        col = col.filterDate(start, end)
+    col = col.filter(ee.Filter.lte("CLOUDY_PIXEL_PERCENTAGE", float(cloud_max)))
 
     total = int(col.size().getInfo())
     if total == 0:
@@ -175,7 +179,12 @@ def search_s2(aoi, start, end, cloud_max=None, limit=None):
     for i in range(n):
         img = ee.Image(lst.get(i))
         props = img.toDictionary().getInfo() or {}
-        pid = props.get("PRODUCT_ID") or props.get("system:index") or ""
+        # toDictionary() 不含 system: 属性，需单独取（勾选影像要用它构造 ee.Image）
+        try:
+            sysidx = img.get("system:index").getInfo()
+        except Exception:
+            sysidx = None
+        pid = props.get("PRODUCT_ID") or sysidx or ""
         ts = props.get("system:time_start")
         # S2 PRODUCT_ID 形如 S2C_MSIL2A_20250924T041601_...，第3段即日期
         import re
@@ -187,12 +196,13 @@ def search_s2(aoi, start, end, cloud_max=None, limit=None):
         items.append({
             "index": i,
             "id": pid,
-            "system_index": props.get("system:index"),
+            "system_index": sysidx,
             "date": date_str,
             "cloud": props.get("CLOUDY_PIXEL_PERCENTAGE"),
             "spacecraft": props.get("SPACECRAFT_NAME"),
             "orbit": props.get("SENSING_ORBIT_NUMBER"),
             "mgrs_tile": props.get("MGRS_TILE"),
+            "baseline": props.get("PROCESSING_BASELINE"),
             "time_start": props.get("system:time_start"),
         })
     return {

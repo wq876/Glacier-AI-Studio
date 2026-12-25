@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111c">
+  <title>Glacier AI Studio · 冰川表碛智能解译</title>
+  <meta name="description" content="从卫星影像框选、UNet++ 表碛识别到地图联动分析和报告导出的冰川遥感项目案例。">
+  <link rel="stylesheet" href="assets/showcase.css?v=2">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="site-head">
+    <a class="brand" href="#" aria-label="返回顶部">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Glacier AI Studio</span>
+    </a>
+    <span class="head-meta">REMOTE SENSING · CASE 01</span>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">让裸冰与表碛<br><span>在同一张图上被看清</span></h1>
+        <p class="lead">
+          一套面向高亚洲冰川的桌面端智能解译工作台：框选真实卫星影像，完成
+          UNet++ 表碛识别，再进入地图联动分析与结果复核。
+        </p>
+        <div class="hero-actions">
+          <a class="button primary" href="#demo">观看项目演示</a>
+        </div>
+        <ul class="hero-facts" aria-label="项目要点">
+          <li><b>mIoU 0.90</b><span>验证集表现</span></li>
+          <li><b>3 类</b><span>背景 / 裸冰 / 表碛</span></li>
+          <li><b>全链路</b><span>取数到报告</span></li>
+        </ul>
+      </div>
+
+      <div class="compare-shell">
+        <div class="compare" id="compare" style="--position: 56%">
+          <img class="compare-base" src="assets/showcase/input.webp"
+               width="900" height="900" alt="TS-01 原始卫星影像" fetchpriority="high">
+          <div class="compare-after" aria-hidden="true">
+            <img src="assets/showcase/prediction.webp"
+                 width="900" height="900" alt="" fetchpriority="high">
+          </div>
+          <span class="compare-label left">原始影像</span>
+          <span class="compare-label right">模型识别</span>
+          <span class="compare-line" aria-hidden="true"><i></i></span>
+          <input id="compareRange" type="range" min="12" max="88" value="56"
+                 aria-label="拖动查看原始影像和模型识别结果">
+        </div>
+        <div class="compare-caption">
+          <span>TS-01 · Sentinel-2 样片</span>
+          <span>拖动查看分类结果</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="fact-strip" aria-label="项目摘要">
+      <div><span>研究区域</span><strong>高亚洲冰川</strong></div>
+      <div><span>模型</span><strong>UNet++</strong></div>
+      <div><span>核心输出</span><strong>裸冰 / 表碛</strong></div>
+      <div><span>应用链路</span><strong>分析 / 变化 / 核验 / 报告</strong></div>
+    </section>
+
+    <section class="demo-section" id="demo" aria-labelledby="demo-title">
+      <div class="section-copy">
+        <h2 id="demo-title">从全球影像到一张专题分析图</h2>
+        <p>8.4 秒演示保留真实的缩放、框选和分类生长动线，分类结果只在框选范围内呈现。</p>
+      </div>
+      <div class="video-shell">
+        <video id="projectVideo" controls muted loop playsinline preload="none"
+               poster="assets/showcase/demo-poster.webp"
+               aria-label="冰川智能解译平台操作演示">
+          <source src="assets/showcase/demo-mobile.mp4" type="video/mp4">
+          您的浏览器暂不支持视频播放。
+        </video>
+        <button class="video-trigger" id="videoTrigger" type="button"
+                aria-label="播放项目演示">
+          <span class="play-icon" aria-hidden="true"></span>
+          <span>播放演示</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="workflow" aria-labelledby="workflow-title">
+      <div class="section-copy compact">
+        <h2 id="workflow-title">不是一张预测图，而是一套可复用的分析路径</h2>
+      </div>
+      <ol class="workflow-line">
+        <li><span>01</span><b>框选</b><small>真实卫星影像区域</small></li>
+        <li><span>02</span><b>识别</b><small>UNet++ 分类推理</small></li>
+        <li><span>03</span><b>分析</b><small>地图与地形联动</small></li>
+        <li><span>04</span><b>核验</b><small>抽样精度与变化</small></li>
+        <li><span>05</span><b>导出</b><small>栅格、矢量与报告</small></li>
+      </ol>
+    </section>
+
+    <section class="result-gallery-section" aria-labelledby="gallery-title">
+      <div class="gallery-heading">
+        <div>
+          <span>真实成果索引</span>
+          <h2 id="gallery-title">同一套平台，三种可复核的证据视角</h2>
+        </div>
+        <p>以下页面与指标来自真实运行产物；图集保留区域、模型、精度与日期标签，便于对应到具体成果。</p>
+      </div>
+      <div class="result-gallery">
+        <article class="result-card">
+          <img src="assets/showcase/workbench.webp" width="1200" height="679"
+               loading="lazy" decoding="async" alt="智能解译工作台与地图框选界面">
+          <div class="result-copy">
+            <div class="result-tags">
+              <span>高亚洲冰川</span><span>UNet++ · 8band</span><span>mIoU 0.89</span><span>2026-12-03</span>
+            </div>
+            <h3>智能解译工作台</h3>
+            <p>在真实卫星影像上框选范围，影像时相、任务进度与分类结果在同一工作面衔接。</p>
+          </div>
+        </article>
+        <article class="result-card">
+          <img src="assets/showcase/analysis.webp" width="1200" height="790"
+               loading="lazy" decoding="async" alt="冰川专题分析图版与地图联动图表">
+          <div class="result-copy">
+            <div class="result-tags">
+              <span>TS-101 邻区</span><span>UNet++ · 16band</span><span>mIoU 0.90</span><span>2026-12-03</span>
+            </div>
+            <h3>专题分析图版</h3>
+            <p>围绕空间分布主图组织分类构成、地形指纹、坡度扇区与质量追溯，支持点击联动。</p>
+          </div>
+        </article>
+        <article class="result-card">
+          <img src="assets/showcase/change.webp" width="1100" height="579"
+               loading="lazy" decoding="async" alt="双时相冰川变化监测页面">
+          <div class="result-copy">
+            <div class="result-tags">
+              <span>同区多期</span><span>UNet++ · 8band</span><span>mIoU 0.89</span><span>2026-12-03</span>
+            </div>
+            <h3>双时相变化监测</h3>
+            <p>用 3×3 转移矩阵与变化斑块表达裸冰—表碛转换，变化量不混入单期面积。</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="stack" aria-labelledby="stack-title">
+      <div>
+        <h2 id="stack-title">从地理空间数据到可复现结果</h2>
+      </div>
+      <ul class="tag-list" aria-label="技术栈列表">
+        <li>PyTorch</li><li>UNet++</li><li>FastAPI</li><li>MapLibre GL</li>
+        <li>ECharts</li><li>Rasterio</li><li>GeoPandas</li><li>GEE</li>
+        <li>SQLite</li><li>PDF Report</li>
+      </ul>
+    </section>
+
+    <section class="close-panel">
+      <h2>面向真实遥感任务的桌面端原型</h2>
+      <p>本页只展示静态项目成果；模型权重、训练数据和地区凭证不随演示页公开。</p>
+      <div class="hero-actions">
+        <a class="button primary" href="https://github.com/wq876/Glacier-AI-Studio" target="_blank" rel="noreferrer">查看 GitHub 项目</a>
+        <a class="button quiet" href="https://github.com/wq876/Glacier-AI-Studio#readme" target="_blank" rel="noreferrer">阅读项目说明</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <span>Glacier AI Studio</span>
+    <span>Desktop remote-sensing workbench · 2026</span>
+  </footer>
+
+  <script src="assets/showcase.js"></script>
+</body>
+</html>

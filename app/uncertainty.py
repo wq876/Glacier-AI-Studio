@@ -58,19 +58,29 @@ def stats(prob_tif, class_tif=None, thr=HIGH_THR):
     with rasterio.open(str(prob_tif)) as src:
         arr = src.read().astype(np.float32) / 255.0
     u = entropy_normalized(arr)
+    valid = np.ones(u.shape, dtype=bool)
+    pred = None
+    if class_tif:
+        with rasterio.open(str(class_tif)) as cs:
+            pred = cs.read(1)
+        if pred.shape != u.shape:
+            raise ValueError(
+                f"概率栅格与分类栅格尺寸不一致：{u.shape} vs {pred.shape}")
+        valid = pred != 255
+        if not valid.any():
+            raise ValueError("分类栅格没有有效像元（全部为 255）")
+    u_valid = u[valid]
     out = {
-        "mean_entropy": round(float(u.mean()), 4),
-        "p95_entropy": round(float(np.percentile(u, 95)), 4),
-        "max_entropy": round(float(u.max()), 4),
+        "mean_entropy": round(float(u_valid.mean()), 4),
+        "p95_entropy": round(float(np.percentile(u_valid, 95)), 4),
+        "max_entropy": round(float(u_valid.max()), 4),
         "high_thr": thr,
-        "high_ratio": round(high_uncertain_ratio(u, thr), 4),
-        "pixels": int(u.size),
+        "high_ratio": round(high_uncertain_ratio(u_valid, thr), 4),
+        "pixels": int(valid.sum()),
         "method": "normalized_shannon_entropy(H/log3)",
         "note": "熵高表示模型在类别间摇摆，不等于分类错误率；用于定位复核区。",
     }
     if class_tif:
-        with rasterio.open(str(class_tif)) as cs:
-            pred = cs.read(1)
         by = {}
         for k, name in ((0, "背景"), (1, "裸冰"), (2, "表碛")):
             m = pred == k
@@ -81,8 +91,9 @@ def stats(prob_tif, class_tif=None, thr=HIGH_THR):
     return out
 
 
-def render_u_rgba(prob_tif, bounds_deg, shape=(256, 256)):
+def render_u_rgba(prob_tif, bounds_deg, shape=(256, 256), class_tif=None):
     """渲染熵瓦片（蓝→黄→红），供地图/缩略图使用。"""
+    from rasterio.enums import Resampling
     from rasterio.warp import transform_bounds
     from rasterio.windows import from_bounds
 
@@ -92,33 +103,58 @@ def render_u_rgba(prob_tif, bounds_deg, shape=(256, 256)):
         win = from_bounds(*b, transform=src.transform)
         arr = src.read(window=win, out_shape=(3, shape[0], shape[1]),
                        boundless=True, fill_value=0).astype(np.float32) / 255.0
+        valid = None
+        if class_tif:
+            with rasterio.open(str(class_tif)) as cs:
+                cls = cs.read(
+                    1, window=win, out_shape=(shape[0], shape[1]),
+                    resampling=Resampling.nearest, boundless=True, fill_value=255,
+                )
+            valid = cls != 255
     u = entropy_normalized(arr)
-    rgba = _colorize(u)
+    rgba = _colorize(u, valid=valid)
     return rgba
 
 
-def _colorize(u):
-    """把 U∈[0,1] 映射到 RGBA（低=青蓝，高=红）。"""
+def _colorize(u, valid=None):
+    """把 U∈[0,1] 映射到 RGBA（深蓝→青绿→沙金→珊瑚）。"""
     u = np.clip(u, 0.0, 1.0)
-    r = np.clip(1.5 * u, 0, 1) * 255
-    g = np.clip(1.6 - 2.2 * u, 0, 1) * 255
-    b = np.clip(1.0 - 1.6 * u, 0, 1) * 255
-    a = np.full_like(u, 215.0)
+    stops = np.array([0.0, 0.35, 0.60, 0.80, 1.0], dtype=np.float32)
+    colors = np.array([
+        [23, 78, 105],     # 低熵：深蓝
+        [42, 166, 184],    # 较稳定：青绿
+        [141, 211, 163],   # 过渡：浅绿
+        [233, 196, 106],   # 较不确定：沙金
+        [216, 95, 69],     # 高熵：暖珊瑚
+    ], dtype=np.float32)
+    r = np.interp(u, stops, colors[:, 0])
+    g = np.interp(u, stops, colors[:, 1])
+    b = np.interp(u, stops, colors[:, 2])
+    a = np.full_like(u, 210.0)
+    if valid is not None:
+        a = np.where(valid, a, 0.0)
     return np.stack([r, g, b, a], axis=-1).astype(np.uint8)
 
 
-def thumb_png(prob_tif, max_side=520):
+def thumb_png(prob_tif, max_side=520, class_tif=None):
     """整幅熵缩略图（PNG bytes），供分析页展示而不必起瓦片。"""
     from io import BytesIO
 
     from PIL import Image
+    from rasterio.enums import Resampling
     with rasterio.open(str(prob_tif)) as src:
         H, W = src.height, src.width
         scale = min(1.0, max_side / max(H, W))
         out_h, out_w = max(16, int(H * scale)), max(16, int(W * scale))
         arr = src.read(out_shape=(3, out_h, out_w)).astype(np.float32) / 255.0
+        valid = None
+        if class_tif:
+            with rasterio.open(str(class_tif)) as cs:
+                cls = cs.read(
+                    1, out_shape=(out_h, out_w), resampling=Resampling.nearest)
+            valid = cls != 255
     u = entropy_normalized(arr)
-    rgba = _colorize(u)
+    rgba = _colorize(u, valid=valid)
     buf = BytesIO()
     Image.fromarray(rgba, "RGBA").save(buf, format="PNG")
     return buf.getvalue()

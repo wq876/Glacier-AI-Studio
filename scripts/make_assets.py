@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
-"""生成 README 资产：各页高清截图 + 演示 GIF 帧序列。
+"""生成 README 静态截图与旧版 GIF 帧序列。
 
-GIF 故事线：全球影像缓慢放大 → 框选研究区 → 分类结果淡入 → 过渡到大屏。
+README 演示 GIF 请优先运行 scripts/make_demo_gif.py；本脚本保留用于静态截图和
+兼容旧的 1440x900 帧序列工作流。
+
 输出：
   docs/images/*.png            各页截图（1440x900）
   data/_gif_frames/f%04d.png   GIF 帧（1440x900，后续 ffmpeg 合成）

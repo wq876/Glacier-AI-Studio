@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="text-scale" content="scale">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>智能解译工作台 · Glacier AI Studio</title>
 <link rel="stylesheet" href="/vendor/maplibre-gl.css">
-<link rel="stylesheet" href="/app.css?v=45">
-<script src="/common.js?v=45"></script>
+<link rel="stylesheet" href="/app.css?v=69">
+<script src="/common.js?v=62"></script>
 </head>
 <body>
 <div class="app">
@@ -24,8 +25,8 @@
       </div>
     </div>
     <nav class="mainnav">
-      <a href="/dashboard.html">总览</a>
       <a href="/workbench.html" class="active">智能解译</a>
+      <a href="/dashboard.html">分析总览</a>
       <a href="/analysis.html">专题分析</a>
       <a href="/check.html">精度核验</a>
       <a href="/tasks.html">任务中心</a>
@@ -48,6 +49,11 @@
       <div class="ml-text">地图加载中…</div>
     </div>
 
+    <div class="workbench-heading">
+      <h1>智能解译工作台</h1>
+      <p>框选多大范围，就分析多大范围。先定位影像与区域，再创建任务。</p>
+    </div>
+
     <div class="map-ctrl">
       <button id="zoomIn" title="放大">+</button>
       <button id="zoomOut" title="缩小">−</button>
@@ -61,167 +67,247 @@
     </div>
 
     <div class="map-overlay map-hint" id="mapHint">
-      全球影像底图：拖动/缩放地球 → 在右侧「② 勾画范围」点「矩形」或「多边形」框选区域 →「获取该区域影像并解译」。也可直接在「已有影像」里选本地影像。
+      拖动或缩放全球影像，在右侧「范围」中画矩形或多边形；也可先选本地影像，再设置影像时相并解译。
     </div>
 
-    <aside class="side">
+    <aside class="side" aria-label="智能解译属性面板">
+      <div class="side-nav-shell">
+        <div class="side-nav-head">
+          <span class="side-nav-title">解译流程</span>
+          <span class="side-nav-summary" id="stepContext">先确定影像与范围</span>
+        </div>
+        <nav class="side-step-nav" aria-label="智能解译步骤">
+          <button type="button" data-step="scope" class="on" aria-current="step">
+            <span class="step-no">01</span><span>范围</span>
+          </button>
+          <button type="button" data-step="imagery">
+            <span class="step-no">02</span><span>影像</span>
+          </button>
+          <button type="button" data-step="run">
+            <span class="step-no">03</span><span>解译</span>
+          </button>
+          <button type="button" data-step="layers">
+            <span class="step-no">04</span><span>图层</span>
+          </button>
+        </nav>
+      </div>
+
       <div class="side-scroll">
-
-        <!-- 数据源 -->
-        <div class="card">
-          <h3><span class="bar"></span>① 选择已有影像 / 上传</h3>
-          <div class="field">
-            <label>已有影像</label>
-            <select id="imagerySelect"><option value="">— 加载中 —</option></select>
+        <section class="step-panel" data-step-panel="scope">
+          <div class="step-intro">
+            <div class="step-kicker">STEP 01</div>
+            <h2>确定影像与解译范围</h2>
+            <p>先在地图上画矩形或多边形；也可选择本地影像或按行政区定位。</p>
           </div>
-          <div class="field">
-            <label>上传新增影像（GeoTIFF）</label>
-            <div class="dropzone" id="dropzone">
-              <div class="ic">⬆</div>
-              <div class="t1">点击选择或拖拽文件</div>
-              <div class="t2">.tif / .tiff</div>
+
+          <div class="card">
+            <h3><span class="bar"></span>先勾画范围</h3>
+            <div class="field">
+              <label>解译范围</label>
+              <div class="row">
+                <button class="btn ghost" id="btnFull">整幅</button>
+                <button class="btn ghost" id="btnDraw">矩形</button>
+                <button class="btn ghost" id="btnPoly">多边形</button>
+              </div>
             </div>
-            <input type="file" id="fileInput" accept=".tif,.tiff" hidden>
+            <div id="polyCtl" style="display:none;margin-bottom:10px">
+              <div class="tiny muted" id="polyCount">在地图上点击添加顶点（至少 3 个）</div>
+              <div class="row" style="margin-top:6px;gap:6px">
+                <button class="btn ghost" id="btnPolyDone" disabled>完成</button>
+                <button class="btn ghost" id="btnPolyReset">重来</button>
+              </div>
+            </div>
+            <div class="field" id="bboxInfo" style="display:none">
+              <label>已选区域（经纬度）</label>
+              <div class="mono tiny" id="bboxText" style="color:var(--t196)">—</div>
+              <button class="btn primary full" id="btnBboxGee" disabled style="margin-top:8px" title="先在地图上框选区域">
+                先框选区域后可取图解译
+              </button>
+              <div class="tiny" id="bboxGeeHint" style="color:var(--text-3);margin-top:5px;line-height:1.5">
+                仅下载框选范围（单次约 20×20 km 内）
+              </div>
+            </div>
+            <div class="field" style="margin-top:10px;margin-bottom:0">
+              <button class="btn primary full" id="btnRun" disabled>
+                <span id="runText">创建解译任务</span>
+              </button>
+            </div>
           </div>
-          <div id="imgMeta" class="empty" style="padding:6px 4px 0">未选择影像</div>
-        </div>
 
-        <!-- 按行政区定位 -->
-        <div class="card">
-          <h3><span class="bar"></span>①b 或按行政区定位</h3>
-          <div class="field" style="position:relative;margin-bottom:0">
-            <input type="text" id="regionInput" placeholder="输入行政区名称，如 阿克苏地区" autocomplete="off">
-            <div id="regionSuggest" class="suggest" style="display:none"></div>
+          <div class="card">
+            <h3><span class="bar"></span>已有影像与上传</h3>
+            <div class="field">
+              <label>已有影像</label>
+              <select id="imagerySelect"><option value="">— 加载中 —</option></select>
+            </div>
+            <div class="field">
+              <label>上传新增影像（GeoTIFF）</label>
+              <div class="dropzone" id="dropzone">
+                <div class="ic">⬆</div>
+                <div class="t1">点击选择或拖拽文件</div>
+                <div class="t2">.tif / .tiff</div>
+              </div>
+              <input type="file" id="fileInput" accept=".tif,.tiff" hidden>
+            </div>
+            <div id="imgMeta" class="empty" style="padding:6px 4px 0">未选择影像</div>
           </div>
-          <div id="regionPicked" class="tiny" style="display:none;margin-top:9px;line-height:1.6"></div>
-          <div class="tiny" style="margin-top:9px;line-height:1.55;color:var(--text-3)">
-            边界数据：阿里 DataV.GeoAtlas · 仅作研究区定位，底图始终为自有遥感影像
-          </div>
-        </div>
 
-        <!-- 解译设置（提前：框选工具需首屏可见，避免核心动作被折叠） -->
-        <div class="card">
-          <h3><span class="bar"></span>② 勾画范围 → 解译</h3>
-          <div class="field">
-            <label>解译范围</label>
+          <div class="card">
+            <h3><span class="bar"></span>按行政区定位</h3>
+            <div class="row region-hierarchy">
+              <div class="field">
+                <label>省</label>
+                <select id="regionProvince"><option value="">加载中…</option></select>
+              </div>
+              <div class="field">
+                <label>市</label>
+                <select id="regionCity" disabled><option value="">先选省份</option></select>
+              </div>
+              <div class="field">
+                <label>区县</label>
+                <select id="regionDistrict" disabled><option value="">先选城市</option></select>
+              </div>
+            </div>
+            <div class="field" style="position:relative;margin-bottom:0">
+              <label>搜索行政区名称</label>
+              <input type="text" id="regionInput" placeholder="如 阿克苏地区" autocomplete="off">
+              <div id="regionSuggest" class="suggest" style="display:none"></div>
+            </div>
+            <div id="regionPicked" class="tiny" style="display:none;margin-top:9px;line-height:1.6"></div>
+            <div class="tiny" style="margin-top:9px;line-height:1.55;color:var(--text-3)">
+              边界仅作研究区定位，底图始终为自有遥感影像
+            </div>
+          </div>
+
+          <button class="step-next" id="stepToImagery" type="button">下一步 · 设置卫星影像时相 →</button>
+        </section>
+
+        <section class="step-panel" data-step-panel="imagery" hidden>
+          <div class="step-intro">
+            <div class="step-kicker">STEP 02</div>
+            <h2>设置卫星影像时相</h2>
+            <p>选择年份、月份和云量策略，再查询或直接取该范围影像。</p>
+          </div>
+          <div class="card">
+            <h3><span class="bar"></span>卫星影像（GEE）
+              <span id="geeBadge" class="badge queued" style="margin-left:auto">检测中</span></h3>
             <div class="row">
-              <button class="btn ghost" id="btnFull">整幅</button>
-              <button class="btn ghost" id="btnDraw">矩形</button>
-              <button class="btn ghost" id="btnPoly">多边形</button>
-            </div>
-          </div>
-          <div id="polyCtl" style="display:none;margin-bottom:10px">
-            <div class="tiny muted" id="polyCount">在地图上点击添加顶点（至少 3 个）</div>
-            <div class="row" style="margin-top:6px;gap:6px">
-              <button class="btn ghost" id="btnPolyDone" disabled>完成</button>
-              <button class="btn ghost" id="btnPolyReset">重来</button>
-            </div>
-          </div>
-          <div class="field" id="bboxInfo" style="display:none">
-            <label>已选区域（经纬度）</label>
-            <div class="mono tiny" id="bboxText" style="color:var(--t196)">—</div>
-            <button class="btn primary full" id="btnBboxGee" disabled style="margin-top:8px" title="先在地图上框选区域">
-              先框选区域后可取图解译
-            </button>
-            <div class="tiny" id="bboxGeeHint" style="color:var(--text-3);margin-top:5px;line-height:1.5">
-              需联网访问 GEE；仅下载你框选的范围（单次约 8×8 km 内）。
-            </div>
-          </div>
-          <div class="field" style="margin-top:10px;margin-bottom:0">
-            <button class="btn primary full" id="btnRun" disabled>
-              <span id="runText">创建解译任务</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- GEE 影像查询 -->
-        <div class="card">
-          <h3><span class="bar"></span>③ 卫星影像（GEE）
-            <span id="geeBadge" class="badge queued" style="margin-left:auto">检测中</span></h3>
-          <div class="row">
-            <div class="field" style="margin-bottom:8px">
-              <label>目标年份</label>
-              <input type="number" id="geeYear" value="2025" min="2016" max="2030" step="1">
+              <div class="field" style="margin-bottom:8px">
+                <label>起始年份</label>
+                <input type="number" id="geeYear" value="2025" min="2016" max="2030" step="1">
+              </div>
+              <div class="field" style="margin-bottom:8px">
+                <label>结束年份</label>
+                <input type="number" id="geeYearEnd" value="2025" min="2016" max="2030" step="1">
+              </div>
             </div>
             <div class="field" style="margin-bottom:8px">
-              <label>云量梯度</label>
-              <div class="tiny mono" style="padding:8px 0;color:var(--text-2)">10→20→30%</div>
+              <label>月份（不选 = 默认 DAY 180–300）</label>
+              <div id="geeMonths" style="display:grid;grid-template-columns:repeat(6,1fr);gap:4px">
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="1"> 1月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="2"> 2月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="3"> 3月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="4"> 4月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="5"> 5月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="6"> 6月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="7"> 7月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="8"> 8月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="9"> 9月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="10"> 10月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="11"> 11月</label>
+                <label class="tag" style="cursor:pointer;text-align:center;white-space:nowrap"><input type="checkbox" class="gee-month" value="12"> 12月</label>
+              </div>
+            </div>
+            <div class="layer-row" style="border-bottom:none;padding-bottom:2px">
+              <span class="nm">影像不足时用邻近 1 年补充</span>
+              <label class="switch"><input type="checkbox" id="optNeighbor" checked><span class="sl"></span></label>
+            </div>
+            <div class="tiny" id="geeCond" style="color:var(--text-3);margin-bottom:9px">
+              获取条件：目标年份 · DAY 180–300 · 云量自动逐级放宽
+            </div>
+            <button class="btn full" id="btnGeeSearch" disabled>
+              <span id="geeSearchText">查询可用影像</span>
+            </button>
+            <div id="geeList" class="tiny muted" style="margin-top:9px;line-height:1.6"></div>
+            <div class="tiny" id="geeSelNote" style="color:var(--ice);margin-top:6px"></div>
+            <button class="btn primary full" id="btnGeeRun" style="margin-top:7px" disabled>
+              <span id="geeRunText">GEE 融合并解译</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="step-panel" data-step-panel="run" hidden>
+          <div class="step-intro">
+            <div class="step-kicker">STEP 03</div>
+            <h2>查看任务与解译结果</h2>
+            <p>任务进度、分类面积、表碛覆盖率和模型口径集中在这一步。</p>
+          </div>
+          <div class="card" id="historyBox" style="display:none;padding:9px 12px">
+            <span class="tiny">该影像已有解译成果 <span id="historyTid" class="mono"></span></span>
+            <button class="btn-xs" id="btnLoadHistory" style="margin-left:8px">叠加显示</button>
+          </div>
+          <div class="card" id="taskCard" style="display:none">
+            <h3><span class="bar"></span>任务状态 <span id="taskBadge" class="badge queued" style="margin-left:auto">排队中</span></h3>
+            <div class="progress-wrap">
+              <div class="progress-track"><div class="progress-bar" id="progBar"></div></div>
+              <div class="progress-meta">
+                <span id="progStage">初始化</span>
+                <span class="pct" id="progPct">0%</span>
+              </div>
+            </div>
+            <div class="tiny muted" id="taskMeta" style="margin-top:9px;line-height:1.6"></div>
+          </div>
+          <div class="card" id="statsCard" style="display:none">
+            <h3><span class="bar"></span>解译结果</h3>
+            <div class="stat-grid">
+              <div class="stat cyan"><div class="k">冰川总面积</div><div class="v" id="stGlacier">—<span class="u">km²</span></div></div>
+              <div class="stat ice"><div class="k">裸冰面积</div><div class="v" id="stIce">—<span class="u">km²</span></div></div>
+              <div class="stat debris"><div class="k">表碛面积</div><div class="v" id="stDebris">—<span class="u">km²</span></div></div>
+              <div class="stat"><div class="k">表碛覆盖率</div><div class="v" id="stRatio">—<span class="u">%</span></div></div>
+            </div>
+            <div class="tiny muted" id="statNote" style="margin-top:9px"></div>
+            <div class="tiny" id="statModel" style="margin-top:5px;color:var(--text-3)"></div>
+          </div>
+          <div class="step-empty" id="runEmpty">提交当前解译任务后，这里会显示实时进度与结果摘要。</div>
+          <a class="step-next" id="stepToAnalysis" href="/dashboard.html">进入分析结果总览 →</a>
+        </section>
+
+        <section class="step-panel" data-step-panel="layers" hidden>
+          <div class="step-intro">
+            <div class="step-kicker">STEP 04</div>
+            <h2>调整地图图层</h2>
+            <p>控制原始影像、全球底图和分类叠加的显示状态。</p>
+          </div>
+          <div class="card">
+            <h3><span class="bar"></span>图层显示</h3>
+            <div class="layer-row">
+              <span class="nm">原始影像底图</span>
+              <label class="switch"><input type="checkbox" id="layImg" checked><span class="sl"></span></label>
+            </div>
+            <div class="layer-row">
+              <span class="nm">全球影像底图</span>
+              <label class="switch"><input type="checkbox" id="btnGlobalBase" checked><span class="sl"></span></label>
+            </div>
+            <div class="layer-row">
+              <span class="nm">分类结果</span>
+              <label class="switch"><input type="checkbox" id="layCls" checked><span class="sl"></span></label>
+            </div>
+            <div class="field" style="margin-top:8px;margin-bottom:0">
+              <label>分类图层透明度 <span class="mono" id="opVal" style="color:var(--t196)">60%</span></label>
+              <input type="range" id="opacity" min="0" max="100" value="60">
             </div>
           </div>
-          <div class="layer-row" style="border-bottom:none;padding-bottom:2px">
-            <span class="nm">影像不足时用邻近 1 年补充</span>
-            <label class="switch"><input type="checkbox" id="optNeighbor" checked><span class="sl"></span></label>
-          </div>
-          <div class="tiny" style="color:var(--text-3);margin-bottom:9px">
-            获取条件：DAY 180–300 · 云量自动逐级放宽
-          </div>
-          <button class="btn full" id="btnGeeSearch" disabled>
-            <span id="geeSearchText">查询可用影像</span>
-          </button>
-          <button class="btn primary full" id="btnGeeRun" style="margin-top:7px" disabled>
-            <span id="geeRunText">GEE 融合并解译</span>
-          </button>
-          <div id="geeList" class="tiny muted" style="margin-top:9px;line-height:1.6"></div>
-        </div>
-
-        <!-- 任务状态 -->
-        <div class="card" id="historyBox" style="display:none;padding:9px 12px" class="tiny">
-          <span class="tiny">该影像已有解译成果 <span id="historyTid" class="mono"></span></span>
-          <button class="btn-xs" id="btnLoadHistory" style="margin-left:8px">叠加显示</button>
-        </div>
-
-        <div class="card" id="taskCard" style="display:none">
-          <h3><span class="bar"></span>任务状态 <span id="taskBadge" class="badge queued" style="margin-left:auto">排队中</span></h3>
-          <div class="progress-wrap">
-            <div class="progress-track"><div class="progress-bar" id="progBar"></div></div>
-            <div class="progress-meta">
-              <span id="progStage">初始化</span>
-              <span class="pct" id="progPct">0%</span>
-            </div>
-          </div>
-          <div class="tiny muted" id="taskMeta" style="margin-top:9px;line-height:1.6"></div>
-        </div>
-
-        <!-- 分类统计 -->
-        <div class="card" id="statsCard" style="display:none">
-          <h3><span class="bar"></span>解译结果</h3>
-          <div class="stat-grid">
-            <div class="stat cyan"><div class="k">冰川总面积</div><div class="v" id="stGlacier">—<span class="u">km²</span></div></div>
-            <div class="stat ice"><div class="k">裸冰面积</div><div class="v" id="stIce">—<span class="u">km²</span></div></div>
-            <div class="stat debris"><div class="k">表碛面积</div><div class="v" id="stDebris">—<span class="u">km²</span></div></div>
-            <div class="stat"><div class="k">表碛覆盖率</div><div class="v" id="stRatio">—<span class="u">%</span></div></div>
-          </div>
-          <div class="tiny muted" id="statNote" style="margin-top:9px"></div>
-          <div class="tiny" id="statModel" style="margin-top:5px;color:var(--text-3)"></div>
-        </div>
-
-        <!-- 图层控制 -->
-        <div class="card">
-          <h3><span class="bar"></span>图层显示</h3>
-          <div class="layer-row">
-            <span class="nm">原始影像底图</span>
-            <label class="switch"><input type="checkbox" id="layImg" checked><span class="sl"></span></label>
-          </div>
-          <div class="layer-row">
-            <span class="nm">全球影像底图</span>
-            <label class="switch"><input type="checkbox" id="btnGlobalBase" checked><span class="sl"></span></label>
-          </div>
-          <div class="layer-row">
-            <span class="nm">分类结果</span>
-            <label class="switch"><input type="checkbox" id="layCls" checked><span class="sl"></span></label>
-          </div>
-          <div class="field" style="margin-top:8px;margin-bottom:0">
-            <label>分类图层透明度 <span class="mono" id="opVal" style="color:var(--t196)">60%</span></label>
-            <input type="range" id="opacity" min="0" max="100" value="60">
-          </div>
-        </div>
-
+        </section>
+      </div>
+      <div class="side-dock" id="sideDock">
+        <div class="dock-summary" id="dockSummary">未选择影像或区域</div>
+        <button class="btn primary full" id="btnDockRun" disabled>创建当前解译任务</button>
       </div>
     </aside>
   </main>
 </div>
 
 <script src="/vendor/maplibre-gl.js"></script>
-<script src="/workbench.js?v=45"></script>
+<script src="/workbench.js?v=67"></script>
 </body>
 </html>
